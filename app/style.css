@@ -2096,3 +2096,4 @@ body.portal .pc-k .ic{color:var(--pc)}
 }
 .pc-cp-nums{grid-template-columns:minmax(0,.8fr) minmax(0,.8fr) minmax(0,1.5fr)}.pc-cp-nums b{white-space:nowrap;overflow-wrap:normal;font-size:clamp(.92rem,4.2vw,1.15rem)}
 .pc-cp-oc{justify-self:start;margin-top:6px;display:inline-flex;gap:6px;align-items:center}.pc-cp-oc .ic{width:16px;height:16px}
+.pc-top img.pc-logo.pc-logo-cheio,.pc-marca img.pc-logo.pc-logo-cheio{background:none;padding:0}

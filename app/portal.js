@@ -73,6 +73,19 @@ const pcAssina = cl => `<div class="pc-size ${cl || ''}"><img src="logo.png" alt
 const pcRs = v => brl(v);
 const pcIcone = C => C.slug && (C.publicado || window.CLIENTE) ? 'c/' + esc(C.slug) + '/icon-192.png' + (C.v || (window.CLIENTE || {}).v ? '?v=' + esc(C.v || window.CLIENTE.v) : '') : 'icon-192.png';
 /* logo da empresa do cliente (quando publicada); sem ela, o ícone do app */
+/* logo com fundo próprio (cantos opacos) dispensa a moldura branca que protege logos transparentes no fundo escuro */
+document.addEventListener('load', e => {
+  const im = e.target;
+  if (!im || im.tagName !== 'IMG' || !im.classList.contains('pc-logo') || !im.naturalWidth) return;
+  try {
+    const w = im.naturalWidth, h = im.naturalHeight, cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    const x = cv.getContext('2d');
+    x.drawImage(im, 0, 0);
+    const cantos = [[1, 1], [w - 2, 1], [1, h - 2], [w - 2, h - 2]].map(([a, b]) => x.getImageData(Math.max(0, a), Math.max(0, b), 1, 1).data[3]);
+    im.classList.toggle('pc-logo-cheio', cantos.every(v => v > 230));
+  } catch (err) { /* imagem de outro endereço: mantém a moldura */ }
+}, true);
 const pcLogo = (C, cl) => C.logo ? `<img class="pc-logo ${cl || ''}" src="${esc(C.logo)}" alt="${esc(C.nome || '')}">` : `<img src="${pcIcone(C)}" alt="">`;
 
 /* ---------- login com a marca do empreendimento ---------- */
