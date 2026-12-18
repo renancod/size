@@ -113,19 +113,31 @@ function portalIniciar() {
   if (typeof pushSincronizar === 'function') pushSincronizar();
 }
 /* menu: as abas da obra seguem o empreendimento escolhido (cada um tem o seu tipo); com mais de um, o seletor fica no menu */
+/* duas áreas: a PRINCIPAL (do cliente: início, orçamentos — que são gerais, de nenhuma obra —, enviar arquivos e conta) e a da OBRA
+ * (só os processos da obra aberta: painel, cronograma, diário, qualidade, financeiro, documentos, relatórios). Orçamentos não aparece
+ * dentro da obra, para o cliente não achar que é daquela obra; para ver, ele volta à área principal. */
+const PC_OBRA_H = /^#\/c\/(obra\/|cronograma|diario|qualidade|financeiro|documentos|relatorios|rel\/)/;
+const pcNaObra = () => !!pcEmp() && PC_OBRA_H.test(location.hash || '');
 function pcNav() {
-  const C = pcCli(), E = pcEmp(), ob = !!E, orc = C.ve_orcamentos !== false && (!ob || C.orcamentos > 0), vs = pcVarios();
-  const nav = [['#/c', 'Início', 'home', true], ['#/c/orcamentos', 'Orçamentos', 'file', orc], ['#/c/cronograma', 'Cronograma', 'cal', ob && pcTem('cronograma')], ['#/c/diario', 'Diário', 'camera', ob && pcTem('diario')],
-    ['#/c/qualidade', 'Qualidade', 'shield', ob && pcTem('fvs')], ['#/c/financeiro', 'Financeiro', 'money', ob && pcTem('financeiro')], ['#/c/documentos', 'Documentos', 'book', ob && pcTem('documentos')],
-    ['#/c/relatorios', 'Relatórios', 'pdf', ob && (pcTem('cronograma') || pcTem('diario') || pcTem('financeiro'))], ['#/c/enviar', 'Enviar', 'upload', true], ['#/c/conta', 'Conta', 'user', true]].filter(x => x[3]);
+  const C = pcCli(), E = pcEmp(), ob = !!E, orc = C.ve_orcamentos !== false && (!ob || C.orcamentos > 0), vs = pcVarios(), naObra = pcNaObra();
+  PC.modo = naObra ? 'obra' : 'principal';
+  const nav = naObra
+    ? [['#/c', 'Início', 'back', true, 'pc-voltar'], ['#/c/obra/' + enc(E.id || '_'), 'Painel', 'grid', true], ['#/c/cronograma', 'Cronograma', 'cal', pcTem('cronograma')], ['#/c/diario', 'Diário', 'camera', pcTem('diario')],
+      ['#/c/qualidade', 'Qualidade', 'shield', pcTem('fvs')], ['#/c/financeiro', 'Financeiro', 'money', pcTem('financeiro')], ['#/c/documentos', 'Documentos', 'book', pcTem('documentos')],
+      ['#/c/relatorios', 'Relatórios', 'pdf', pcTem('cronograma') || pcTem('diario') || pcTem('financeiro')]].filter(x => x[3])
+    : [['#/c', 'Início', 'home', true], ['#/c/orcamentos', 'Orçamentos', 'file', orc], ['#/c/enviar', 'Enviar', 'upload', true], ['#/c/conta', 'Conta', 'user', true]].filter(x => x[3]);
   const n = $('.pc-nav');
   if (!n) return;
   $('.pc-shell').classList.toggle('muitos', nav.length > 5);
+  $('.pc-shell').classList.toggle('na-obra', naObra);
+  const lnk = ([h, t, i, , cl]) => `<a href="${h}" data-h="${h}" class="${cl || ''}">${ic(i)}<span>${cl === 'pc-voltar' ? '<i class="pc-vcel">Início</i><i class="pc-vpc">Área principal</i>' : t}</span></a>`;
   n.innerHTML = `<div class="pc-marca">${pcLogo(C)}<div><b>${esc(C.nome)}</b><small>${esc(C.empresa || '')}</small></div></div>
-    ${vs ? `<button type="button" class="pc-obra-sel lado" data-trocar>${ic('building')}<span><small>Empreendimento</small><b>${esc(E.nome)}</b></span>${ic('chevron')}</button>` : ''}
-    ${nav.map(([h, t, i]) => `<a href="${h}" data-h="${h}">${ic(i)}<span>${t}</span></a>`).join('')}${pcAssina('lado')}`;
-  // celular: o seletor fica no topo
-  $('#pcObraTopo').innerHTML = vs ? `<button type="button" class="pc-obra-sel topo" data-trocar title="Trocar de empreendimento">${esc(E.sigla || E.nome)} ▾</button>` : '';
+    ${naObra ? lnk(nav[0]) + `<div class="pc-nav-obra">${vs ? `<button type="button" class="pc-obra-sel lado" data-trocar>${ic('building')}<span><small>Obra</small><b>${esc(E.nome)}</b></span>${ic('chevron')}</button>`
+        : `<div class="pc-obra-tit">${ic('building')}<span><small>Obra</small><b>${esc(E.nome)}</b></span></div>`}</div>` + nav.slice(1).map(lnk).join('')
+      : nav.map(lnk).join('') + (ob ? `<div class="pc-nav-obras"><small>Obras</small>${pcEmps().map(e => `<a href="#/c/obra/${enc(e.id || '_')}" data-h="#/c/obra/${enc(e.id || '_')}">${ic('building')}<span>${esc(e.nome)}</span></a>`).join('')}</div>` : '')}
+    ${pcAssina('lado')}`;
+  // celular: dentro da obra, o seletor de obra fica no topo
+  $('#pcObraTopo').innerHTML = vs && naObra ? `<button type="button" class="pc-obra-sel topo" data-trocar title="Trocar de obra">${esc(E.sigla || E.nome)} ▾</button>` : '';
   pcMarcarNav();
   // celular: esmaece a borda direita do menu enquanto houver mais abas para a direita (some no fim)
   const fim = () => n.classList.toggle('mais', n.scrollWidth - n.scrollLeft - n.clientWidth > 6);
@@ -133,7 +145,7 @@ function pcNav() {
   $$('[data-trocar]').forEach(b => { b.onclick = pcTrocar; });
 }
 function pcMarcarNav() {
-  const h = location.hash || '#/c', hn = /^#\/c\/rel\//.test(h) ? '#/c/relatorios' : /^#\/c\/obra\//.test(h) ? '#/c' : h;
+  const h = location.hash || '#/c', hn = /^#\/c\/rel\//.test(h) ? '#/c/relatorios' : h;
   $$('.pc-nav a').forEach(a => a.classList.toggle('on', a.dataset.h === '#/c' ? hn === '#/c' : hn.indexOf(a.dataset.h.replace(/s$/, '')) === 0));
   // celular: a aba aberta fica visível no menu de baixo (que rola de lado quando tem muitas)
   const on = $('.pc-nav a.on'); if (on && innerWidth < 1000) on.scrollIntoView({ block: 'nearest', inline: 'center' });
@@ -154,7 +166,10 @@ async function portalRotear() {
   const mo = (location.hash || '').match(/^(#\/c[^?]*)\?o=([\w-]+)$/);
   if (mo) { pcEscolher(decodeURIComponent(mo[2])); history.replaceState(null, '', location.pathname + location.search + mo[1]); }
   const h = location.hash || '#/c', id = ++rotaN;
-  pcMarcarNav();
+  // entrou ou saiu de uma obra: o menu troca de área (principal × obra)
+  const mob = h.match(/^#\/c\/obra\/([\w-]+)$/);
+  if (mob && mob[1] !== '_') pcEscolher(mob[1]);
+  if (PC.modo !== (pcNaObra() ? 'obra' : 'principal')) pcNav(); else pcMarcarNav();
   fecharModal();
   const R = [[/^#\/c$/, pcInicio], [/^#\/c\/obra\/([\w-]+)$/, pcObra], [/^#\/c\/relatorios$/, pcRels], [/^#\/c\/rel\/andamento\/(\d{4}-\d{2}-\d{2})\/(\d{4}-\d{2}-\d{2})$/, pcRelAnd],
     [/^#\/c\/rel\/rdo\/(\d{4}-\d{2}-\d{2})$/, pcRelRdo], [/^#\/c\/rel\/financeiro$/, pcRelFin], [/^#\/c\/orcamentos$/, pcOrcs], [/^#\/c\/orcamento\/([\w-]+)$/, pcOrc], [/^#\/c\/cronograma$/, pcCrono], [/^#\/c\/diario$/, pcDiarios], [/^#\/c\/diario\/(\d{4}-\d{2}-\d{2})$/, pcDiario],
@@ -233,7 +248,7 @@ async function pcObra(id) {
   if (id) pcEscolher(id);
   const E = pcEmp();
   pcTit(pcVarios() ? 'Painel da obra' : '');
-  const d = await pcApi('cli_inicio'), A = d.andamento, C = Object.assign({}, pcCli(), d.cliente), orcs = pcOrcCard(d.orcamentos || []);
+  const d = await pcApi('cli_inicio'), A = d.andamento, C = Object.assign({}, pcCli(), d.cliente);
   view((pcVarios() ? `<a class="linkbtn" href="#/c">${ic('back')} Todos os empreendimentos</a>` : '')
     + pcHero(C, d.obra.nome || C.nome, (E && E.tipo ? esc(E.tipo) + ' · ' : '') + (A.fim ? 'término previsto ' + pcData(A.fim) : 'acompanhamento da obra'), `<div class="pc-hero-anel">${pcAnel(A.pct_exec, A.pct_prev)}<small>previsto para hoje: <b>${pcPct(A.pct_prev)}</b></small></div>`, '', '').replace('<section class="pc-hero', `<section data-empfoto="${esc(d.obra.id)}" class="pc-hero`)
     + `<div class="pc-grade">
@@ -245,7 +260,7 @@ async function pcObra(id) {
     ${d.financeiro ? `<a class="pc-card pc-lnk" href="#/c/financeiro"><div class="pc-k">Financeiro</div><div class="pc-grid2"><div><small>Contratado</small><b>${brl(d.financeiro.contratado)}</b></div><div><small>Pago</small><b>${brl(d.financeiro.pago)}</b></div></div>
       ${d.medicao ? `<div class="pc-k" style="margin-top:6px">Última medição: ${esc(d.medicao.numero || '')} · ${esc(d.medicao.empreiteiro)} · ${brl(d.medicao.valor)} · ${esc(d.medicao.status.toLowerCase())}</div>` : ''}</a>` : ''}
     ${d.proximas.length ? `<section class="pc-card"><div class="pc-k">${ic('cal')} Próximas etapas</div>${d.proximas.map(p => `<div class="pc-lin"><span>${esc(p.nome)}</span><small>inicia ${pcData(p.ini)}</small></div>`).join('')}</section>` : ''}
-    ${orcs}</div>`);
+    </div>`);
   pcEmpFotos().then(() => pcFotos());
 }
 
