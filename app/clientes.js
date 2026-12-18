@@ -5,6 +5,9 @@ const CL = { d: null, img: null, fundo: null };
 if (!IC.copy) IC.copy = 'M9 9h11v11H9zM5 15H4V4h11v1';
 if (!IC.mail) IC.mail = 'M4 4h16v16H4zM4 6l8 7 8-7';
 const CL_CORES = ['#1D6F5F', '#2B4C7E', '#8A5A2B', '#5B3E8C', '#9C2F3E', '#2E3440', '#0F6E8C', '#6B7A1F'];
+/* segunda cor: faixas, topo do celular, botões de destaque. Escura, para o texto branco aparecer. Vazia = tom escuro da cor principal */
+const CL_CORES2 = ['#141414', '#1F2933', '#0E2A6B', '#3B2A14', '#123B33', '#4A1C24'];
+const clCor2Auto = h => { const n = parseInt(String(h || '#1D6F5F').slice(1), 16), k = v => Math.round(v * 0.38).toString(16).padStart(2, '0'); return '#' + k(n >> 16 & 255) + k(n >> 8 & 255) + k(n & 255); };
 const clSlug = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
 
 async function vClientes() {
@@ -50,7 +53,7 @@ async function vCliente(id) {
   // logo e fundo escolhidos e ainda não publicados continuam guardados se a página recarregar (Salvar, foto do empreendimento…)
   if (CL.de !== id) { CL.img = null; CL.ico = null; CL.fundo = null; CL.de = id; }
   titulo(novo ? 'Novo cliente' : c.nome);
-  const E = { cor: c.cor, ativo: novo ? true : !!c.ativo, semFundo: false, emps: c.empreendimentos.map(e => ({ obra: e.obra, modelo: e.modelo, modulos: e.modulos.slice(), foto: e.foto, salvo: true })) };
+  const E = { cor: c.cor, cor2: c.cor2 || '', ativo: novo ? true : !!c.ativo, semFundo: false, emps: c.empreendimentos.map(e => ({ obra: e.obra, modelo: e.modelo, modulos: e.modulos.slice(), compras: !!e.compras, foto: e.foto, salvo: true })) };
   view(`<a class="linkbtn" href="#/admin/clientes">${ic('back')} Clientes</a>
     <form class="card grid" id="clF"><h3>Cliente</h3>
       <div class="g2"><label>Nome do app <small>(nome do cliente)</small><input name="nome" required maxlength="40" value="${esc(c.nome)}" placeholder="Mar Azul Incorporadora"></label>
@@ -61,6 +64,7 @@ async function vCliente(id) {
         <label>CNPJ <small>(ou CPF)</small><input name="cnpj" inputmode="numeric" value="${esc(c.cnpj || '')}" placeholder="00.000.000/0000-00"></label></div>
       <div class="g2"><label>Contato principal<input name="contato" value="${esc(c.contato || '')}" placeholder="ex: Eng. Paulo Lima"></label><label>Cargo<input name="cargo" value="${esc(c.cargo || '')}" placeholder="ex: diretor, engenheiro"></label></div>
       <div class="g2"><label>E-mail<input name="email" type="email" value="${esc(c.email || '')}"></label><label>Telefone / WhatsApp<input name="telefone" type="tel" value="${esc(c.telefone || '')}" placeholder="(51) 99999-9999"></label></div>
+      <label>E-mail do financeiro <small>(recebe as compras para autorizar e as notas dos fornecedores; sem ele vai para o e-mail acima)</small><input name="email_fin" type="email" value="${esc(c.email_fin || '')}" placeholder="financeiro@empresa.com.br"></label>
       <label>Cidade / UF<input name="cidade" value="${esc(c.cidade || '')}" placeholder="Xangri-lá/RS"></label>
       <label>Observações <small>(internas: o cliente não vê)</small><textarea name="obs" rows="2">${esc(c.obs || '')}</textarea></label>
       <div class="bp-h" style="margin-top:6px"><h3 style="margin:0">${ic('building')} Empreendimentos</h3><button type="button" class="btn sec peq" id="clEmpN">${ic('plus')} Adicionar empreendimento</button></div>
@@ -68,6 +72,8 @@ async function vCliente(id) {
       <div id="clEmps" class="cl-emps"></div>
       <label>Cor do app</label>
       <div class="cl-sw" id="clSw">${CL_CORES.map(x => `<button type="button" data-cor="${x}" style="background:${x}" aria-label="Cor ${x}"></button>`).join('')}<input type="color" id="clCor" value="${esc(c.cor)}" aria-label="Outra cor"></div>
+      <label>Segunda cor <small>(faixas, topo do celular e destaques; combina com a principal. "Auto" usa um tom escuro dela)</small></label>
+      <div class="cl-sw" id="clSw2"><button type="button" data-cor2="" class="cl-auto" aria-label="Automática">Auto</button>${CL_CORES2.map(x => `<button type="button" data-cor2="${x}" style="background:${x}" aria-label="Cor ${x}"></button>`).join('')}<input type="color" id="clCor2" value="${esc(c.cor2 || '#141414')}" aria-label="Outra segunda cor"></div>
       <div class="g2"><label>Logo da empresa do cliente <small>(topo do app e login; pode ser comprida; PNG com fundo transparente fica melhor)</small><input type="file" id="clImg" accept="image/*"></label>
       <label>Ícone do app no celular <small>(opcional; imagem quadrada, 512 × 512 ou maior; sem ele o ícone é o meio da logo)</small><input type="file" id="clIco" accept="image/*"></label></div>
       <div class="g2"><label>Fundo do login <small>(opcional; foto deitada, 1920 × 1080 ou maior)</small><input type="file" id="clFundo" accept="image/*"></label></div>
@@ -98,6 +104,7 @@ async function vCliente(id) {
         <div class="g2"><label>Obra<select data-ob="${i}"><option value="">— escolha a obra —</option>${A.obras.filter(o => o.ativa || o.id === e.obra).map(o => `<option value="${esc(o.id)}" ${o.id === e.obra ? 'selected' : ''}>${esc(o.nome)}${o.ativa ? '' : ' (desativada)'}</option>`).join('')}</select></label>
         <div><label>O que a Size faz</label><div class="seg">${[['gestao', 'Gerenciamento'], ['global', 'Execução'], ['personalizado', 'Escolher']].map(([k, t]) => `<button type="button" data-tp="${i}" data-m="${k}" class="${e.modelo === k ? 'on' : ''}">${t}</button>`).join('')}</div></div></div>
         <div class="cl-mods"><label class="chk"><input type="checkbox" checked disabled> Andamento <small>(sempre)</small></label>${Object.entries(A.modulos).map(([k, t]) => `<label class="chk"><input type="checkbox" data-mk="${i}" value="${k}" ${e.modulos.includes(k) ? 'checked' : ''} ${fixo ? 'disabled' : ''}> ${esc(t)}</label>`).join('')}</div>
+        <label class="chk cl-compras"><input type="checkbox" data-cp="${i}" ${e.compras ? 'checked' : ''}> <span><b>Compras pelo portal</b>: o cliente escolhe o fornecedor e autoriza cada pedido de material (ele paga; a Size cota e acompanha)</span></label>
         <div class="acoes">${e.salvo ? `<label class="btn sec peq" style="cursor:pointer">${ic('camera')} ${e.foto ? 'Trocar foto' : 'Escolher foto'}<input type="file" accept="image/*" data-fsel="${i}" hidden></label>${e.foto ? `<button type="button" class="btn sec peq" data-frem="${i}">Usar foto do diário</button>` : ''}` : '<small class="mute">Salve para escolher a foto (sem foto, o cartão usa a do último diário liberado).</small>'}
           <button type="button" class="btn sec peq perigo" data-rem="${i}">Retirar</button></div></div></div>`;
     }).join('') || '<p class="mute" style="margin:0">Nenhum empreendimento: cliente em negociação.</p>';
@@ -105,6 +112,7 @@ async function vCliente(id) {
     $$('[data-tp]').forEach(b => { b.onclick = () => { E.emps[+b.dataset.tp].modelo = b.dataset.m; emps(); }; });
     $$('[data-mk]').forEach(x => { x.onchange = () => { const e = E.emps[+x.dataset.mk]; e.modulos = $$(`[data-mk="${x.dataset.mk}"]`).filter(y => y.checked).map(y => y.value); }; });
     $$('[data-rem]').forEach(b => { b.onclick = () => { E.emps.splice(+b.dataset.rem, 1); emps(); }; });
+    $$('[data-cp]').forEach(x => { x.onchange = () => { E.emps[+x.dataset.cp].compras = x.checked; }; });
     $$('[data-fsel]').forEach(inp => { inp.onchange = async () => {
       const e = E.emps[+inp.dataset.fsel], arq = inp.files[0];
       if (!arq) return;
@@ -118,13 +126,17 @@ async function vCliente(id) {
   emps();
   const pinta = () => {
     const cor = pcCor(E.cor);
-    $('#clTopo').style.background = cor;
+    const cor2 = E.cor2 || clCor2Auto(cor);
+    $('#clTopo').style.background = `linear-gradient(120deg, ${cor2} 0%, ${cor2} 35%, ${cor} 100%)`;
+    $$('#clSw2 [data-cor2]').forEach(b => b.classList.toggle('on', b.dataset.cor2.toUpperCase() === String(E.cor2).toUpperCase()));
     $$('#clSw [data-cor]').forEach(b => b.classList.toggle('on', b.dataset.cor.toUpperCase() === String(E.cor).toUpperCase()));
     $('#clCor').value = E.cor;
     clDesenhar($('#clIcone'), 192, cor, true);
   };
   $$('#clSw [data-cor]').forEach(b => { b.onclick = () => { E.cor = b.dataset.cor; pinta(); }; });
   $('#clCor').oninput = e => { E.cor = e.target.value.toUpperCase(); pinta(); };
+  $$('#clSw2 [data-cor2]').forEach(b => { b.onclick = () => { E.cor2 = b.dataset.cor2; pinta(); }; });
+  $('#clCor2').oninput = e => { E.cor2 = e.target.value.toUpperCase(); pinta(); };
   pinta();
   const f = $('#clF');
   f.nome.oninput = () => { $('#clTn').textContent = f.nome.value || 'Nome do cliente'; if (novo && !f.slug.dataset.mexeu) f.slug.value = clSlug(f.nome.value); };
@@ -161,7 +173,7 @@ async function vCliente(id) {
   const salvar = async () => {
     if (E.emps.some(e => !e.obra)) throw new Error('Escolha a obra de cada empreendimento (ou retire a linha vazia).');
     const r = await api('cli_salvar', { cliente: { id: novo ? '' : c.id, nome: f.nome.value, empresa: f.empresa.value, slug: f.slug.value.trim(),
-      ...Object.fromEntries(['razao_social', 'cnpj', 'contato', 'cargo', 'email', 'telefone', 'cidade', 'obs'].map(k => [k, f[k].value])), empreendimentos: E.emps.map(e => ({ obra: e.obra, modelo: e.modelo, modulos: e.modulos })), cor: pcCor(E.cor), ativo: E.ativo } });
+      ...Object.fromEntries(['razao_social', 'cnpj', 'contato', 'cargo', 'email', 'email_fin', 'telefone', 'cidade', 'obs'].map(k => [k, f[k].value])), empreendimentos: E.emps.map(e => ({ obra: e.obra, modelo: e.modelo, modulos: e.modulos, compras: !!e.compras })), cor: pcCor(E.cor), cor2: E.cor2, ativo: E.ativo } });
     CL.d = null;
     return r;
   };

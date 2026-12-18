@@ -31,6 +31,7 @@ function ctxFornecedor_(t) {
 function etapaFornecedor_(ctx, p) {
   if (p.status === 'Cancelado') return 'cancelado';
   if (ST_ABERTOS.indexOf(p.status) >= 0) return 'cotacao';
+  if (p.status === 'Aguardando cliente' || p.status === 'Aguardando autorização') return 'analise';
   if (String(p.fornecedor_cod) !== String(ctx.forn.codigo)) return p.status === 'Aguardando aprovação' ? 'analise' : 'nao_escolhido';
   return p.status === 'Aguardando aprovação' ? 'analise' : 'compra';
 }
@@ -44,7 +45,7 @@ function fornRota_(q) {
   const ctx = ctxFornecedor_(q.t);
   if (q.acao === 'forn_dados') return fornDados_(ctx);
   if (q.acao === 'forn_arquivo') return fornArquivo_(ctx, q);
-  const fn = { forn_orcamento: fornOrcamento_, forn_entrega: fornEntrega_, forn_nf: fornNF_ }[q.acao];
+  const fn = { forn_orcamento: fornOrcamento_, forn_entrega: fornEntrega_, forn_nf: fornNF_, forn_ciente: fornCiente_ }[q.acao];
   if (!fn) throw new Error('Ação desconhecida.');
   const L = LockService.getScriptLock();
   L.waitLock(30000);
@@ -60,11 +61,12 @@ function fornDados_(ctx) {
     const r = {
       numero: p.numero, etapa: etapa, necessidade: fmt(p.necessidade), frente: p.frente, observacoes: p.observacoes,
       itens: itensDe_(ctx, p.numero).map(i => ({ item: i.item, descricao: i.descricao, unidade: i.unidade, qtd: i.qtd })),
-      orcamento: meu ? { valor: meu.valor, prazo_entrega: meu.prazo_entrega, condicao: meu.condicao, enviado_em: fmtVal_(meu.recebido_em), arquivo: !!meu.arquivo_id } : null
+      orcamento: meu ? { valor: meu.valor, prazo_entrega: meu.prazo_entrega, condicao: meu.condicao, opcoes: orcOpcoes_(meu).filter(x => x.tipo !== 'livre'), enviado_em: fmtVal_(meu.recebido_em), arquivo: !!meu.arquivo_id } : null
     };
     if (etapa === 'compra') {
       r.compra = {
-        valor: p.valor_total, condicao: p.condicao, prazo_fat: p.prazo_fat, previsao: fmt(p.previsao), entrega: p.entrega, fin: p.fin,
+        valor: p.valor_total, condicao: p.condicao, prazo_fat: p.prazo_fat, parcelas: p.parcelas || '', previsao: fmt(p.previsao), entrega: p.entrega, fin: p.fin,
+        ciente: fmtVal_(p.forn_ciente_em), faturar: p.fin === 'Cliente' ? faturarPara_(ctx) : null,
         nf_numero: p.nf_numero, nf_em: fmt(p.nf_em), pago_em: fmt(p.pago_em),
         liberada: ['Entrega liberada', 'Recebido parcial', 'Recebido'].indexOf(p.entrega) >= 0,
         comprovantes: A.filter(a => a.pedido === p.numero && a.tipo === 'COMPROVANTE').map(a => ({ id: a.file_id, nome: a.nome })),
@@ -86,7 +88,7 @@ function fornDados_(ctx) {
 function fornOrcamento_(ctx, q) {
   const p = pedidoDoPortal_(ctx, q.numero);
   if (ST_ABERTOS.indexOf(p.status) < 0) throw new Error('A cotação deste pedido já foi encerrada.');
-  const valor = num_(q.valor);
+  const op = lerOpcoes_(q), valor = op ? op.valor : num_(q.valor);
   if (!(valor > 0)) throw new Error('Informe o valor total do orçamento.');
   if (!String(q.prazo_entrega || '').trim()) throw new Error('Informe o prazo de entrega.');
   const O = obraTab_(ctx, 'Orcamentos');
@@ -97,7 +99,8 @@ function fornOrcamento_(ctx, q) {
   o.origem = 'portal';
   o.valor = valor;
   o.prazo_entrega = String(q.prazo_entrega).trim();
-  o.condicao = String(q.condicao || '').trim();
+  o.condicao = op ? op.condicao : String(q.condicao || '').trim();
+  o.opcoes_json = op ? JSON.stringify(op.opcoes) : '';
   o.recebido_em = new Date();
   if (q.arquivo && q.arquivo.b64) {
     const a = salvarArquivo_(ctx, p, 'ORC', q.arquivo, 'portal do fornecedor');

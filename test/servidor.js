@@ -220,8 +220,9 @@ console.log(G.rodar('criarObraAvaResidence()'));
 // ---- portal do cliente com obra em andamento (login cliente / Cliente#2026x) e um envio de arquivos esperando a Size ----
 {
   const jardins = adm('admin_dados').obras.find(o => o.nome === 'Residencial Jardins').id;
-  const cid = adm('cli_salvar', { cliente: { nome: 'Construtora Demo', empresa: 'Demo Incorporações', cor: '#1d6f5f', slug: 'construtora-demo',
-    empreendimentos: [{ obra, modelo: 'gestao' }, { obra: jardins, modelo: 'global' }] } }).id;
+  const cid = adm('cli_salvar', { cliente: { nome: 'Construtora Demo', empresa: 'Demo Incorporações', cor: '#806A2D', cor2: '#141414', slug: 'construtora-demo',
+    razao_social: 'Demo Incorporações Ltda', cnpj: '11.222.333/0001-81', email_fin: 'financeiro@demo.com.br', email: 'contato@demo.com.br',
+    empreendimentos: [{ obra, modelo: 'gestao', compras: true }, { obra: jardins, modelo: 'global' }] } }).id;
   // o orçamento enviado (Loteamento Dunas) aparece no portal deste cliente
   const enviado = G.rodar("String(central_('Propostas').all().find(p => p.status === 'Enviado').id)");
   if (enviado) adm('prop_portal', { id: enviado, cliente_id: cid, modo: 'aberto' });
@@ -231,6 +232,26 @@ console.log(G.rodar('criarObraAvaResidence()'));
   call('cli_envio', { token: ct, obra, lote: 'demo1', descricao: 'licença ambiental renovada', arquivo: pdf('LI 123-2026.pdf') });
   call('cli_envio', { token: ct, obra, lote: 'demo1', descricao: 'licença ambiental renovada', pasta: 'documentos_obra - Licenças', arquivo: pdf('condicionantes.pdf') });
   call('cli_envio', { token: ct, obra: '', lote: 'demo2', descricao: 'matrícula do terreno novo', arquivo: pdf('matricula 45.210.pdf') });
+  // compras pelo portal (Prime Beach é gerenciada): uma requisição do almoxarifado esperando a Size, uma esperando o cliente e uma já autorizada
+  const forn = (url, acao, d) => { const r = G.chamar({ acao, t: url.split('t=')[1], ...d }); if (!r.ok) throw new Error(r.erro); return r.dados; };
+  est('pedido_criar', { frente: 'Rede de Esgoto', motivo: 'Ligações da quadra 2 na semana que vem', necessidade: d(9), itens: [{ descricao: 'Tubo PVC esgoto DN 100', qtd: 120, unidade: 'm' }, { descricao: 'Joelho 90° DN 100', qtd: 30, unidade: 'un' }] });
+  const cotarCliente = (frente, motivo, itens, ofertas, rec) => {
+    const n = est('pedido_criar', { frente, motivo, necessidade: d(12), itens }).numero;
+    ger('pedido_autorizar', { numero: n });
+    const L = com('pedido_cotar', { numeros: [n], fornecedores: ofertas.map(o => o[0]) }).links;
+    ofertas.forEach(([cod, prazo, opcoes]) => forn(L.find(l => l.codigo === cod).url, 'forn_orcamento', { numero: n, prazo_entrega: prazo, opcoes, arquivo: PDF }));
+    const orcs = com('pedido_detalhe', { numero: n }).orcamentos;
+    com('pedido_enviar_cliente', { numero: n, recomendado: (orcs.find(o => o.fornecedor_cod === rec) || {}).id, nota: 'Recomendamos ' + (orcs.find(o => o.fornecedor_cod === rec) || {}).fornecedor + ': melhor preço com prazo que atende a obra.' });
+    return n;
+  };
+  cotarCliente('Rede de Água', 'Início da rede de água na quadra 3: precisamos dos tubos e registros até o dia 28.', [{ descricao: 'Tubo PEAD DN 63', qtd: 300, unidade: 'm' }, { descricao: 'Registro de gaveta 2"', qtd: 6, unidade: 'un' }],
+    [['F001', '7 dias', [{ tipo: 'avista', valor: '8300' }, { tipo: 'faturado', dias: 30, valor: '8450' }, { tipo: 'parcelado', parcelas: 3, dias: 30, valor: '8700' }]],
+     ['F003', '10 dias', [{ tipo: 'avista', valor: '7980' }, { tipo: 'faturado', dias: 28, valor: '8120' }]],
+     ['F004', '5 dias', [{ tipo: 'faturado', dias: 30, valor: '9240' }]]], 'F003');
+  const nOk = cotarCliente('Fundação', 'Concretagem das sapatas do bloco B.', [{ descricao: 'Cimento CP-II 50kg', qtd: 80, unidade: 'sc' }],
+    [['F001', '2 dias', [{ tipo: 'avista', valor: '3120' }, { tipo: 'faturado', dias: 30, valor: '3240' }]], ['F002', '3 dias', [{ tipo: 'faturado', dias: 28, valor: '3290' }]]], 'F001');
+  const dOk = call('cli_compra', { token: ct, obra, numero: nOk }), o1 = dOk.orcamentos[0];
+  call('cli_compra_autorizar', { token: ct, obra, numero: nOk, nome: 'Carlos Cliente', orcamento: o1.id, opcao: o1.opcoes.find(x => x.tipo === 'faturado').i });
   console.log('Portal do cliente: login cliente / Cliente#2026x (Construtora Demo · admin confere em Portal do cliente → Construtora Demo)');
 }
 

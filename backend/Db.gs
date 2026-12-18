@@ -9,7 +9,7 @@ const SCHEMA_CENTRAL = {
   // portal do cliente: uma linha por cliente/obra; modulos = o que ele vê; slug = endereço próprio (c/<slug>/) com ícone e nome do empreendimento
   // obra_id vazio = cliente em negociação (só vê os orçamentos enviados a ele)
   Clientes: ['id', 'nome', 'empresa', 'obra_id', 'modelo', 'modulos', 'cor', 'slug', 'publicado_em', 'ativo', 'criado_em', 'criado_por', 'atualizado_em', 'capa', 'logo', 'emps_json',
-    'razao_social', 'cnpj', 'cidade', 'contato', 'cargo', 'email', 'telefone', 'obs'],
+    'razao_social', 'cnpj', 'cidade', 'contato', 'cargo', 'email', 'telefone', 'obs', 'cor2', 'email_fin'],
   Acessos: ['usuario_id', 'usuario', 'obra_id', 'obra', 'perfil', 'permissoes'],
   Obras: ['id', 'sigla', 'nome', 'endereco', 'ativa', 'planilha_id', 'pasta_id', 'criada_em', 'email_financeiro', 'lat', 'lng', 'feriados'],
   Perfis: ['perfil', 'permissoes', 'descricao'],
@@ -58,9 +58,10 @@ const SCHEMA_OBRA = {
   Pedidos: ['numero', 'criado_em', 'solicitante_id', 'solicitante', 'frente', 'prioridade', 'necessidade', 'observacoes',
     'status', 'entrega', 'fin', 'cotado_a', 'fornecedor_cod', 'fornecedor', 'valor_total', 'condicao', 'prazo_fat', 'previsao',
     'excecao_orc', 'aprovado_por', 'aprovado_em', 'liberado_em', 'recebido_em', 'nf_numero', 'nf_em', 'vencimento',
-    'forma_pagto', 'pago_em', 'pago_por', 'pasta_url', 'historico', 'atualizado_em', 'nf_chave', 'nf_valor', 'nf_alerta'],
+    'forma_pagto', 'pago_em', 'pago_por', 'pasta_url', 'historico', 'atualizado_em', 'nf_chave', 'nf_valor', 'nf_alerta',
+    'motivo', 'autorizado_por', 'autorizado_em', 'parcelas', 'cli_enviado_em', 'cli_recomendado', 'cli_nota', 'cli_decisao_json', 'cli_recusa', 'forn_ciente_em'],
   Itens: ['pedido', 'item', 'material_cod', 'descricao', 'unidade', 'qtd', 'qtd_recebida', 'valor_unit'],
-  Orcamentos: ['id', 'pedido', 'fornecedor_cod', 'fornecedor', 'valor', 'prazo_entrega', 'condicao', 'arquivo_id', 'arquivo_url', 'origem', 'recebido_em', 'registrado_por'],
+  Orcamentos: ['id', 'pedido', 'fornecedor_cod', 'fornecedor', 'valor', 'prazo_entrega', 'condicao', 'arquivo_id', 'arquivo_url', 'origem', 'recebido_em', 'registrado_por', 'opcoes_json'],
   Fornecedores: ['codigo', 'nome', 'cnpj', 'contato', 'telefone', 'email', 'cidade', 'materiais', 'condicao', 'obs', 'ativo'],
   Materiais: ['codigo', 'descricao', 'unidade', 'categoria', 'estoque_min', 'ativo'],
   // frente geral; os valores (preço cobrado do cliente e custos orçados) são do orçamento do empreendimento; inicio/fim = cronograma físico-financeiro

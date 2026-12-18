@@ -67,9 +67,9 @@ function itensDe_(ctx, numero) {
   return obraTab_(ctx, 'Itens').all().filter(i => String(i.pedido) === String(numero)).sort((a, b) => a.item - b.item);
 }
 function fechar_(ctx, p) {
-  if (p.status === 'Aprovado' && p.entrega === 'Recebido' && p.fin === 'Pago') {
+  if (p.status === 'Aprovado' && p.entrega === 'Recebido' && (p.fin === 'Pago' || p.fin === 'Cliente')) {
     p.status = 'Concluído';
-    hist_(p, ctx, 'Pedido concluído (recebido e pago)');
+    hist_(p, ctx, p.fin === 'Cliente' ? 'Pedido concluído (recebido; pagamento pelo cliente)' : 'Pedido concluído (recebido e pago)');
   }
 }
 
@@ -83,6 +83,7 @@ function obraDados_(q, ctx) {
     fornecedores: obraTab_(ctx, 'Fornecedores').all().map(pub_),
     frentes: obraTab_(ctx, 'Frentes').all().map(pub_),
     unidades: central_('Unidades').all().map(r => String(r.unidade).trim()).filter(Boolean),
+    gerenciada: (g => g ? { cliente: g.cli.nome } : null)(obraGerenciada_(ctx.obra.id)),
     regras: { min: num_(c.MIN_ORCAMENTOS) || 1, faixas: String(c.REGRAS_ORCAMENTO || ''), prazo: num_(c.PRAZO_FATURADO_PADRAO) || 30 }
   };
 }
@@ -142,16 +143,19 @@ function pedidoCriar_(q, ctx) {
   const p = {
     numero: numero, criado_em: new Date(), solicitante_id: ctx.u.id, solicitante: ctx.u.nome,
     frente: q.frente || '', prioridade: q.prioridade || 'Normal', necessidade: dataDe_(q.necessidade),
-    observacoes: String(q.observacoes || '').trim(), status: 'Aberto', entrega: '', fin: '', atualizado_em: new Date()
+    observacoes: String(q.observacoes || '').trim(), motivo: String(q.motivo || '').trim().slice(0, 500), status: 'Aberto', entrega: '', fin: '', atualizado_em: new Date()
   };
-  hist_(p, ctx, 'Pedido aberto com ' + itens.length + ' item(ns)');
+  // obra gerenciada (cliente autoriza as compras): requisição de quem não aprova compras passa antes pela autorização da Size
+  const precisaAut = !pode_(ctx, 'compras_aprovar') && !!obraGerenciada_(ctx.obra.id);
+  if (precisaAut) p.status = 'Aguardando autorização';
+  hist_(p, ctx, 'Pedido aberto com ' + itens.length + ' item(ns)' + (precisaAut ? ' · aguardando autorização para cotar' : ''));
   T.insert(p);
   obraTab_(ctx, 'Itens').insertMany(itens.map((i, k) => ({
     pedido: numero, item: k + 1, material_cod: i.material_cod || '', descricao: String(i.descricao).trim(),
     unidade: i.unidade || '', qtd: num_(i.qtd), qtd_recebida: 0, valor_unit: ''
   })));
   log_(ctx, 'pedido_criar', numero);
-  return { msg: 'Pedido ' + numero + ' aberto.', numero: numero };
+  return { msg: 'Pedido ' + numero + (precisaAut ? ' aberto. Aguarda a autorização para cotar.' : ' aberto.'), numero: numero };
 }
 
 /* ---------- cotação ---------- */
@@ -202,9 +206,11 @@ function orcamentoSalvar_(q, ctx) {
   }
   o.fornecedor_cod = f.codigo;
   o.fornecedor = f.nome;
-  o.valor = q.valor === '' || q.valor == null ? '' : num_(q.valor);
+  const op = lerOpcoes_(q);
+  o.valor = op ? op.valor : q.valor === '' || q.valor == null ? '' : num_(q.valor);
   o.prazo_entrega = String(q.prazo_entrega || '').trim();
-  o.condicao = String(q.condicao || '').trim();
+  o.condicao = op ? op.condicao : String(q.condicao || '').trim();
+  o.opcoes_json = op ? JSON.stringify(op.opcoes) : '';
   if (q.arquivo && q.arquivo.b64) {
     const a = salvarArquivo_(ctx, p, 'ORC', q.arquivo, 'orçamento');
     o.arquivo_id = a.file_id;

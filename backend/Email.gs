@@ -59,24 +59,72 @@ function emailFornecedor_(ctx, p, prefixo, titulo, intro, anexos, semPortal) {
 
 /* ---------- ordem de compra (PDF) ----------
  * Gerada na aprovação: vai anexada ao e-mail do fornecedor escolhido e fica na pasta do pedido (tipo OC). */
+/* ordem de compra no padrão da Size (modelo OC02): cabeçalho, itens, totais, fornecedor × faturamento, forma de pagamento,
+ * entrega, observações e autorização. Dados da empresa (CNPJ, endereço, fone) vêm da Config quando preenchidos. */
 function ocHtml_(ctx, p) {
+  const cfg = config_(), EMP = empresa_();
   const f = obraTab_(ctx, 'Fornecedores').all().find(x => String(x.codigo) === String(p.fornecedor_cod) || norm_(x.nome) === norm_(p.fornecedor)) || {};
-  const its = itensDe_(ctx, p.numero), d = x => x instanceof Date ? Utilities.formatDate(x, tz_(), 'dd/MM/yyyy') : '';
-  const td = 'style="border:1px solid #c9ced8;padding:6px 8px"', th = 'style="border:1px solid #c9ced8;padding:6px 8px;background:#0E2A6B;color:#fff;text-align:left"';
+  const orc = obraTab_(ctx, 'Orcamentos').all().filter(o => o.pedido === p.numero && (String(o.fornecedor_cod) === String(p.fornecedor_cod) || norm_(o.fornecedor) === norm_(p.fornecedor))).pop() || {};
+  const sol = central_('Usuarios').all().find(u => String(u.id) === String(p.solicitante_id)) || {};
+  const its = itensDe_(ctx, p.numero), d = x => x instanceof Date ? Utilities.formatDate(x, tz_(), 'dd/MM/yyyy') : (x || '');
+  const NAVY = '#0E2A6B', VERDE = '#14A38B', LINHA = '#d5dae3', CINZA = '#6b7280', F = 'font-size:11.5px;';
+  const comUnit = its.some(i => i.valor_unit !== '' && i.valor_unit != null);
   const soma = its.reduce((t, i) => t + num_(i.valor_unit) * num_(i.qtd), 0), total = num_(p.valor_total) || soma;
-  return '<html><body style="font-family:Arial;font-size:12px;color:#1f2733">'
-    + '<table style="width:100%"><tr><td><b style="font-size:18px;color:#0E2A6B">' + h_(empresa_()) + '</b><br>Setor de Compras</td>'
-    + '<td style="text-align:right"><b style="font-size:16px">ORDEM DE COMPRA</b><br>Nº <b>' + h_(p.numero) + '</b><br>Emitida em ' + d(p.aprovado_em || new Date()) + '</td></tr></table><hr>'
-    + '<table style="width:100%;margin:8px 0"><tr><td style="vertical-align:top;width:50%"><b>Fornecedor</b><br>' + h_(p.fornecedor) + (f.cnpj ? '<br>CNPJ ' + h_(f.cnpj) : '') + (f.contato ? '<br>' + h_(f.contato) : '') + (f.email ? '<br>' + h_(f.email) : '') + (f.telefone ? '<br>' + h_(f.telefone) : '') + '</td>'
-    + '<td style="vertical-align:top"><b>Local de entrega</b><br>Obra ' + h_(ctx.obra.nome) + (ctx.obra.endereco ? '<br>' + h_(ctx.obra.endereco) : '') + (p.frente ? '<br>Frente: ' + h_(p.frente) : '') + '</td></tr></table>'
-    + '<table style="border-collapse:collapse;width:100%"><tr><th ' + th + '>Item</th><th ' + th + '>Material</th><th ' + th + '>Quant.</th><th ' + th + '>Unit.</th><th ' + th + '>Total</th></tr>'
-    + its.map(i => '<tr><td ' + td + '>' + i.item + '</td><td ' + td + '>' + h_(i.descricao) + '</td><td ' + td + '>' + h_(i.qtd) + ' ' + h_(i.unidade) + '</td><td ' + td + '>' + (i.valor_unit !== '' ? brl_(i.valor_unit) : '') + '</td><td ' + td + '>' + (i.valor_unit !== '' ? brl_(num_(i.valor_unit) * num_(i.qtd)) : '') + '</td></tr>').join('')
-    + '<tr><td ' + td + ' colspan="4" style="text-align:right"><b>Valor total</b></td><td ' + td + '><b>' + brl_(total) + '</b></td></tr></table>'
-    + '<p><b>Condição de pagamento:</b> ' + h_(p.condicao) + (p.prazo_fat ? ' ' + h_(p.prazo_fat) + ' dias após a nota fiscal' : '') + (p.condicao === 'Faturamento direto' ? ' (pagamento antes da entrega; a entrega é liberada com o comprovante)' : '') + '<br>'
-    + (p.previsao instanceof Date ? '<b>Entrega prevista:</b> ' + d(p.previsao) + '<br>' : '') + (p.necessidade instanceof Date ? '<b>Necessário até:</b> ' + d(p.necessidade) + '<br>' : '')
-    + '<b>Nota fiscal:</b> informar o nº ' + h_(p.numero) + ' na nota.' + (p.condicao === 'Faturamento direto' ? '' : ' Entregar somente após a liberação da entrega.') + '</p>'
-    + (p.observacoes ? '<p><b>Observações:</b> ' + h_(p.observacoes) + '</p>' : '')
-    + '<p style="margin-top:28px">Aprovado por ' + h_(p.aprovado_por || ctx.u.nome) + ' · ' + h_(empresa_()) + '</p></body></html>';
+  const fat = p.fin === 'Cliente' ? faturarPara_(ctx) : null;   // obra gerenciada: nota e boleto em nome do cliente
+  let dec = null; try { dec = p.cli_decisao_json ? JSON.parse(p.cli_decisao_json) : null; } catch (e) { dec = null; }
+  const tit = t => '<div style="font-size:10px;font-weight:bold;text-transform:uppercase;letter-spacing:.7px;color:' + NAVY + ';border-bottom:2px solid ' + VERDE + ';padding-bottom:3px;margin-bottom:6px">' + t + '</div>';
+  const kv = L => '<table style="border-collapse:collapse;width:100%">' + L.filter(x => x[1]).map(x => '<tr><td style="' + F + 'color:' + CINZA + ';padding:2px 10px 2px 0;white-space:nowrap;vertical-align:top;width:1%">' + x[0] + '</td><td style="' + F + 'padding:2px 0;vertical-align:top">' + x[1] + '</td></tr>').join('') + '</table>';
+  const bloco = (t, corpo, w) => '<td style="vertical-align:top;width:' + (w || '50%') + ';padding:0 6px">' + tit(t) + corpo + '</td>';
+  const duas = (a, b) => '<table style="width:100%;border-collapse:collapse;margin-top:14px"><tr>' + a + b + '</tr></table>';
+  const th = a => 'style="' + F + 'padding:6px 8px;background:' + NAVY + ';color:#fff;font-weight:bold;text-align:' + (a || 'left') + '"';
+  const td = a => 'style="' + F + 'padding:6px 8px;border-bottom:1px solid ' + LINHA + ';vertical-align:top;text-align:' + (a || 'left') + '"';
+  // forma de pagamento (como no modelo: à vista / faturado p/ dias / nº e valor das parcelas)
+  const nParc = num_(String(p.parcelas || '').match(/^\s*(\d+)/) ? String(p.parcelas).match(/^\s*(\d+)/)[1] : 0);
+  const pag = [['Condição', '<b>' + h_(p.condicao || '') + '</b>']];
+  if (p.prazo_fat) pag.push(['Faturado para', '<b>' + h_(p.prazo_fat) + ' dias</b>' + (fat ? '' : ' após a nota fiscal')]);
+  if (nParc > 1) { pag.push(['Nº de parcelas', '<b>' + nParc + '</b>' + (String(p.parcelas).replace(/^\s*\d+\s*×?\s*/, '') ? ' ' + h_(String(p.parcelas).replace(/^\s*\d+\s*×?\s*/, '')) : '')]); pag.push(['Valor das parcelas', '<b>' + brl_(total / nParc) + '</b>']); }
+  if (!fat && p.condicao === 'Faturamento direto') pag.push(['', 'Pagamento antes da entrega; a entrega é liberada com o comprovante.']);
+  pag.push(['Valor total', '<b>' + brl_(total) + '</b>']);
+  const empLinha = [cfg.EMPRESA_ENDERECO, cfg.EMPRESA_FONE ? 'Fone: ' + cfg.EMPRESA_FONE : '', cfg.EMPRESA_EMAIL].filter(x => x).map(h_).join(' · ');
+  return '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="font-family:Arial,Helvetica,sans-serif;font-size:11.5px;color:#1f2733;margin:0">'
+    // cabeçalho
+    + '<table style="width:100%;border-collapse:collapse"><tr><td style="background:' + NAVY + ';color:#fff;padding:14px 16px;vertical-align:middle"><b style="font-size:19px">' + h_(EMP) + '</b>'
+    + (cfg.EMPRESA_CNPJ ? '<br><span style="font-size:10.5px;opacity:.85">CNPJ ' + h_(cfg.EMPRESA_CNPJ) + '</span>' : '') + (empLinha ? '<br><span style="font-size:10.5px;opacity:.85">' + empLinha + '</span>' : '') + '</td>'
+    + '<td style="background:' + NAVY + ';color:#fff;padding:14px 16px;text-align:right;vertical-align:middle;white-space:nowrap"><b style="font-size:17px;letter-spacing:1px">ORDEM DE COMPRA</b><br><span style="font-size:13px">OC Nº <b>' + h_(p.numero) + '</b></span></td></tr></table>'
+    + '<div style="height:4px;background:' + VERDE + '"></div>'
+    // dados da OC
+    + '<table style="width:100%;border-collapse:collapse;background:#F3F5F9"><tr>'
+    + [['Obra', h_(ctx.obra.nome)], ['Frente', h_(p.frente || '—')], ['Fornecedor', h_(p.fornecedor) + (f.codigo ? ' <span style="color:' + CINZA + '">(' + h_(f.codigo) + ')</span>' : '')], ['Data', d(p.aprovado_em || new Date())]]
+      .map(x => '<td style="padding:8px 12px;vertical-align:top"><div style="font-size:9.5px;text-transform:uppercase;letter-spacing:.6px;color:' + CINZA + '">' + x[0] + '</div><b style="font-size:12px">' + x[1] + '</b></td>').join('') + '</tr></table>'
+    // itens
+    + '<table style="border-collapse:collapse;width:100%;margin-top:14px"><tr><th ' + th() + ' width="34">Item</th><th ' + th('right') + ' width="60">Quant.</th><th ' + th() + ' width="40">Un.</th><th ' + th() + '>Descrição</th>'
+    + (comUnit ? '<th ' + th('right') + ' width="90">R$ Unitário</th><th ' + th('right') + ' width="100">R$ Total</th>' : '') + '</tr>'
+    + its.map(i => '<tr><td ' + td() + '>' + i.item + '</td><td ' + td('right') + '>' + h_(i.qtd) + '</td><td ' + td() + '>' + h_(i.unidade) + '</td><td ' + td() + '>' + h_(i.descricao) + '</td>'
+      + (comUnit ? '<td ' + td('right') + '>' + (i.valor_unit !== '' ? brl_(i.valor_unit) : '') + '</td><td ' + td('right') + '>' + (i.valor_unit !== '' ? brl_(num_(i.valor_unit) * num_(i.qtd)) : '') + '</td>' : '') + '</tr>').join('')
+    + '</table>'
+    // totais
+    + '<table style="border-collapse:collapse;margin:8px 0 0 auto;min-width:300px">'
+    + (comUnit && soma > total + 0.009 ? '<tr><td style="' + F + 'padding:3px 10px;text-align:right;color:' + CINZA + '">Valor total dos itens</td><td style="' + F + 'padding:3px 10px;text-align:right">' + brl_(soma) + '</td></tr>'
+      + '<tr><td style="' + F + 'padding:3px 10px;text-align:right;color:' + CINZA + '">Desconto</td><td style="' + F + 'padding:3px 10px;text-align:right">− ' + brl_(soma - total) + '</td></tr>' : '')
+    + '<tr><td style="padding:8px 10px;text-align:right;font-size:12.5px;background:#EEF2F8"><b>VALOR FINAL</b></td><td style="padding:8px 10px;text-align:right;font-size:15px;background:#EEF2F8;white-space:nowrap"><b>' + brl_(total) + '</b></td></tr></table>'
+    // fornecedor × faturamento
+    + duas(bloco('Fornecedor', kv([['Razão social', '<b>' + h_(p.fornecedor) + '</b>'], ['CNPJ', h_(f.cnpj || '')], ['Cidade', h_(f.cidade || '')], ['Contato', h_(f.contato || '')], ['Fone', h_(f.telefone || '')], ['E-mail', h_(f.email || '')]])),
+      bloco('Faturamento', fat ? kv([['Razão social', '<b>' + h_(fat.nome) + '</b>'], ['CNPJ', h_(fat.cnpj)], ['Cidade', h_(fat.cidade)], ['NF e boleto para', h_(fat.email)], ['', '<span style="color:' + CINZA + '">Pagamento feito pelo cliente. Compra administrada por ' + h_(EMP) + '.</span>']])
+        : kv([['Razão social', '<b>' + h_(cfg.EMPRESA_RAZAO || EMP) + '</b>'], ['CNPJ', h_(cfg.EMPRESA_CNPJ || '')], ['Endereço', h_(cfg.EMPRESA_ENDERECO || '')], ['NF para', h_(ctx.obra.email_financeiro || cfg.EMPRESA_EMAIL || '')]])))
+    // pagamento × entrega
+    + duas(bloco('Forma de pagamento', kv(pag)),
+      bloco('Endereço de entrega', kv([['Local', '<b>Obra ' + h_(ctx.obra.nome) + '</b>'], ['Endereço', h_(ctx.obra.endereco || '')], ['Contato na obra', h_([p.solicitante, sol.telefone].filter(String).join(' · '))],
+        ['Prazo de entrega', h_(orc.prazo_entrega || '')], ['Entrega prevista', p.previsao instanceof Date ? d(p.previsao) : ''], ['Necessário até', p.necessidade instanceof Date ? d(p.necessidade) : '']])))
+    // observações
+    + '<div style="margin-top:14px;padding:0 6px">' + tit('Observações') + '<div style="' + F + 'line-height:1.5">'
+    + (p.observacoes ? h_(p.observacoes) + '<br>' : '') + 'Informar o nº <b>' + h_(p.numero) + '</b> na nota fiscal.'
+    + (p.condicao === 'Faturamento direto' || fat ? '' : ' Entregar somente após a liberação da entrega.') + '</div></div>'
+    // autorização
+    + '<table style="width:100%;border-collapse:collapse;margin-top:30px"><tr><td style="width:50%;padding:0 6px;vertical-align:bottom">'
+    + '<div style="border-top:1px solid #1f2733;padding-top:5px;' + F + '"><b>Autorizado:</b> ' + h_(dec ? dec.nome : (p.aprovado_por || ctx.u.nome)) + '<br><span style="color:' + CINZA + '">'
+    + (dec ? (fat && fat.nome ? h_(fat.nome) + ' · ' : '') + 'pelo portal do cliente em ' + h_(dec.em) : h_(EMP) + (p.aprovado_em instanceof Date ? ' · ' + d(p.aprovado_em) : '')) + '</span></div></td>'
+    + '<td style="width:50%;padding:0 6px;vertical-align:bottom"><div style="border-top:1px solid #1f2733;padding-top:5px;' + F + '"><b>' + h_(EMP) + '</b><br><span style="color:' + CINZA + '">Setor de Compras</span></div></td></tr></table>'
+    + '</body></html>';
 }
 function ocPdf_(ctx, p) {
   return Utilities.newBlob(ocHtml_(ctx, p), 'text/html', 'Ordem de compra ' + p.numero + '.html').getAs('application/pdf').setName('Ordem de compra ' + p.numero + '.pdf');
@@ -89,7 +137,8 @@ function avisarAprovacao_(ctx, p) {
   const ok = emailFornecedor_(ctx, p, 'Pedido aprovado Size', 'Ordem de compra ' + p.numero,
     'Prezados, sua proposta foi <b>aprovada</b>. Segue a <b>ordem de compra</b> em anexo para a obra <b>' + h_(ctx.obra.nome) + '</b>.<br>'
     + (direto ? 'Condição: <b>faturamento direto</b>. O pagamento é feito antes da entrega e você recebe o comprovante com a liberação.'
-      : p.entrega === 'Entrega liberada' ? 'A entrega já está <b>liberada</b>.' : '<b>Aguarde a liberação da entrega</b>: avisamos por e-mail.'),
+      : p.entrega === 'Entrega liberada' ? 'A entrega já está <b>liberada</b>.' : '<b>Aguarde a liberação da entrega</b>: avisamos por e-mail.')
+    + (p.fin === 'Cliente' ? (f => f ? '<br><b>Faturar em nome de ' + h_(f.nome) + (f.cnpj ? ' (CNPJ ' + h_(f.cnpj) + ')' : '') + '</b>' + (f.email ? ' e enviar a nota e o boleto para ' + h_(f.email) : '') + '. O pagamento é feito pelo cliente.' : '')(faturarPara_(ctx)) : ''),
     oc ? [oc] : [], direto);
   const F = obraTab_(ctx, 'Fornecedores').all(), vistos = {};
   obraTab_(ctx, 'Orcamentos').all().filter(o => o.pedido === p.numero && (o.fornecedor_cod || o.fornecedor) !== (p.fornecedor_cod || p.fornecedor)).forEach(o => {

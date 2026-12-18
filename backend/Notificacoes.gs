@@ -42,6 +42,16 @@ function notifMontar_(ctx) {
         texto: texto, resumo: resumo, situacao: sit, prioridade: recebido ? '' : p.prioridade, quando: fmtVal_(quando)
       });
       if (sit === 'Aberto' && pode('compras_cotar')) add('cotar', 'Novo pedido para cotar');
+      // compras pelo portal do cliente (obra gerenciada)
+      if (sit === 'Aguardando autorização' && pode('compras_aprovar')) add('autorizar', 'Requisição para autorizar (' + p.solicitante + ')' + (p.frente ? ' · ' + p.frente : ''));
+      if (sit === 'Aguardando cliente' && pode('compras_definir') && p.cli_enviado_em instanceof Date && Date.now() - p.cli_enviado_em.getTime() > 2 * 864e5)
+        add('cliente', 'O cliente ainda não autorizou (enviado em ' + fd(p.cli_enviado_em) + ')', 'lembrete');
+      if (sit === 'Em cotação' && p.cli_recusa && pode('compras_definir')) add('cli_recusa', 'Cliente não autorizou: ' + String(p.cli_recusa).slice(0, 120));
+      if (p.status === 'Aprovado' && String(p.aprovado_por || '').indexOf('Cliente: ') === 0 && !p.forn_ciente_em && p.aprovado_em instanceof Date && pode(['compras_cotar', 'compras_definir', 'compras_liberar'])) {
+        const h = (Date.now() - p.aprovado_em.getTime()) / 36e5;
+        if (h < 4) add('cli_ok', 'Cliente autorizou: ' + p.fornecedor + ' ' + brl_(p.valor_total) + ' — avise o fornecedor pelo WhatsApp');
+        else if (h < 72) add('cli_ok', p.fornecedor + ' ainda não confirmou o pedido — ligue para ele', 'sem_resposta');
+      }
       if (sit === 'Em cotação' && orcs[p.numero] && pode('compras_definir')) add('definir', orcs[p.numero] + ' orçamento(s) recebido(s) — definir a compra');
       if (sit === 'Aguardando aprovação' && pode('compras_aprovar')) add('aprovar', 'Aprovar compra: ' + p.fornecedor + ' ' + brl_(p.valor_total));
       if (sit === 'Liberar entrega' && pode('compras_liberar')) add('liberar', 'Compra aprovada — liberar a entrega');

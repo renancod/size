@@ -259,10 +259,22 @@ async function recarregarDados() {
 
 /* ---------- situações e filtros ---------- */
 const SIT_CL = {
-  'Aberto': 'b-aberto', 'Em cotação': 'b-cot', 'Aguardando aprovação': 'b-apr', 'Aguardando pagamento': 'b-fin', 'A pagar': 'b-fin', 'Aguardando NF': 'b-fin',
+  'Aguardando autorização': 'b-apr', 'Aguardando cliente': 'b-cli', 'Aberto': 'b-aberto', 'Em cotação': 'b-cot', 'Aguardando aprovação': 'b-apr', 'Aguardando pagamento': 'b-fin', 'A pagar': 'b-fin', 'Aguardando NF': 'b-fin',
   'Liberar entrega': 'b-lib', 'Entrega liberada': 'b-lib', 'Recebido parcial': 'b-rec', 'Recebido': 'b-rec', 'Concluído': 'b-ok', 'Cancelado': 'b-canc'
 };
 const badge = s => `<span class="badge ${SIT_CL[s] || ''}">${esc(s)}</span>`;
+/* condições de pagamento que o fornecedor oferece (à vista, faturado, parcelado), cada uma com o seu valor */
+const opcoesOrc = o => { try { const L = JSON.parse(o.opcoes_json || '[]'); return Array.isArray(L) ? L : []; } catch (e) { return []; } };
+const condTxt = x => x.tipo === 'avista' ? 'À vista / fat. direto' : x.tipo === 'faturado' ? `Faturado ${num(x.dias) || 30} dias` : x.tipo === 'parcelado' ? `Parcelado ${num(x.parcelas) || 2}×${x.dias ? ' a cada ' + num(x.dias) + ' dias' : ''}` : (x.texto || 'Condição');
+function camposCond(L, prazoPadrao) {
+  const g = t => (L || []).find(x => x.tipo === t) || {}, v = x => x.valor ? esc(String(x.valor).replace('.', ',')) : '';
+  const a = g('avista'), f = g('faturado'), p = g('parcelado');
+  return `<div class="conds"><small>Preencha só as condições que o fornecedor aceita (deixe o valor em branco nas outras).</small>
+    <div class="cond" data-cond="avista"><b>À vista / faturamento direto</b><label>Valor total (R$)<input data-v inputmode="decimal" placeholder="0,00" value="${v(a)}"></label></div>
+    <div class="cond" data-cond="faturado"><b>Faturado</b><label>Dias<input data-d inputmode="numeric" value="${esc(f.dias || prazoPadrao || 30)}"></label><label>Valor total (R$)<input data-v inputmode="decimal" placeholder="0,00" value="${v(f)}"></label></div>
+    <div class="cond" data-cond="parcelado"><b>Parcelado</b><label>Parcelas<input data-p inputmode="numeric" value="${esc(p.parcelas || 3)}"></label><label>A cada (dias)<input data-d inputmode="numeric" value="${esc(p.dias || 30)}"></label><label>Valor total (R$)<input data-v inputmode="decimal" placeholder="0,00" value="${v(p)}"></label></div></div>`;
+}
+const lerCond = el => [...el.querySelectorAll('[data-cond]')].map(c => ({ tipo: c.dataset.cond, valor: (c.querySelector('[data-v]') || {}).value || '', dias: (c.querySelector('[data-d]') || {}).value || '', parcelas: (c.querySelector('[data-p]') || {}).value || '' })).filter(x => num(x.valor) > 0);
 const PRIORIDADES = ['Baixa', 'Normal', 'Alta', 'Urgente'];
 const prio = p => Math.max(0, PRIORIDADES.indexOf(p.prioridade));
 // urgência (Alta/Urgente) só vale até o material chegar
@@ -273,7 +285,9 @@ const P_COMPRAS = ['compras_cotar', 'compras_definir', 'compras_aprovar', 'compr
 const FILTROS = {
   andamento: { t: 'Em andamento', f: p => !['Concluído', 'Cancelado'].includes(p.status) },
   urgentes: { t: 'Urgentes', f: p => quente(p) && !['Concluído', 'Cancelado'].includes(p.status) },
-  compras: { t: 'Compras', f: p => ['Aberto', 'Em cotação', 'Aguardando aprovação', 'Liberar entrega'].includes(p.situacao) },
+  compras: { t: 'Compras', f: p => ['Aguardando autorização', 'Aberto', 'Em cotação', 'Aguardando cliente', 'Aguardando aprovação', 'Liberar entrega'].includes(p.situacao) },
+  autorizar: { t: 'Requisições para autorizar', f: p => p.situacao === 'Aguardando autorização' },
+  cliente: { t: 'Com o cliente', f: p => p.situacao === 'Aguardando cliente' },
   cotar: { t: 'Para cotar', f: p => p.situacao === 'Aberto' },
   cotacao: { t: 'Em cotação', f: p => p.situacao === 'Em cotação' },
   aprovar: { t: 'Aguardando aprovação', f: p => p.situacao === 'Aguardando aprovação' },
@@ -600,7 +614,7 @@ function ligarEsqueci() {
 /* link do e-mail (?redef=...): cria a senha nova e já entra */
 function telaRedefinir(tk) {
   const C = window.CLIENTE;
-  if (C && typeof pcTema === 'function') pcTema(C.cor);
+  if (C && typeof pcTema === 'function') pcTema(C.cor, C.cor2);
   $('#raiz').innerHTML = `<div class="login"><form class="card" id="f">
     <div class="marca"><img src="${C ? 'c/' + esc(C.slug) + '/icon-192.png' : 'icon-192.png'}" alt=""><div><b>Criar senha nova</b><small>${esc(C ? C.nome || '' : 'Size Engenharia')}</small></div></div>
     <label>Nova senha (mín. 10 caracteres)<input name="nova" type="password" minlength="10" autocomplete="new-password" required></label>
@@ -635,7 +649,7 @@ function sair(msg) {
   telaLogin(typeof msg === 'string' ? msg : '');
 }
 function telaTrocarSenha() {
-  if (S.sess.cliente && typeof pcTema === 'function') pcTema(S.sess.cliente.cor);
+  if (S.sess.cliente && typeof pcTema === 'function') pcTema(S.sess.cliente.cor, S.sess.cliente.cor2);
   $('#raiz').innerHTML = `<div class="login"><form class="card" id="f">
     <div class="marca"><img src="${S.sess.cliente && S.sess.cliente.publicado ? 'c/' + esc(S.sess.cliente.slug) + '/icon-192.png' : window.CLIENTE ? 'c/' + esc(window.CLIENTE.slug) + '/icon-192.png' : 'icon-192.png'}" alt=""><div><b>Defina sua senha</b><small>${esc(S.sess.usuario.nome)}</small></div></div>
     <div class="aviso info">Você entrou com uma senha provisória. Crie a sua para continuar.</div>
@@ -740,6 +754,9 @@ function fecharModal() { const m = $('#modal'); m.classList.remove('on'); m.inne
 
 /* ---------- notificações: o que cada perfil tem para fazer, em todas as obras ---------- */
 const ETAPA_NOTIF = {
+  cli_compra: ['Compra para autorizar', 'cart'], cli_orc: ['Orçamento', 'file'], cli_doc: ['Documento novo', 'book'], cli_diario: ['Diário de obra', 'camera'],
+  cli_fvs: ['Qualidade', 'check'], cli_med: ['Medição', 'money'], cli_obra: ['Obra', 'building'],
+  autorizar: ['Requisição para autorizar', 'check'], cliente: ['Esperando o cliente', 'clock'], cli_ok: ['Cliente autorizou', 'check'], cli_recusa: ['Cliente não autorizou', 'alert'],
   cotar: ['Para cotar', 'cart'], definir: ['Orçamentos recebidos', 'file'], aprovar: ['Aprovar compra', 'check'], liberar: ['Liberar entrega', 'truck'],
   receber: ['Receber material', 'box'], entrega: ['Previsão de entrega', 'truck'], pagar: ['Pagamentos', 'money'], nf: ['Aguardando nota fiscal', 'file'],
   pago: ['Pagamentos concluídos', 'check'], meu: ['Meus pedidos', 'clock'], nf_conf: ['Nota com diferença', 'alert'],
@@ -800,14 +817,14 @@ function avisarNovos(novos) {
     const el = document.createElement('button');
     el.type = 'button';
     el.className = 'aviso-pop';
-    el.innerHTML = `${ic((ETAPA_NOTIF[i.etapa] || [])[1] || 'bell')}<span><b>${esc(i.numero)} · ${esc((ETAPA_NOTIF[i.etapa] || [i.etapa])[0])}</b><small>${esc(i.texto)}${i.resumo ? ' — ' + esc(i.resumo) : ''}</small></span>`;
+    el.innerHTML = `${ic((ETAPA_NOTIF[i.etapa] || [])[1] || 'bell')}<span><b>${i.numero ? esc(i.numero) + ' · ' : ''}${esc((ETAPA_NOTIF[i.etapa] || [i.etapa])[0])}</b><small>${esc(i.texto)}${i.resumo ? ' — ' + esc(i.resumo) : ''}</small></span>`;
     el.onclick = () => { el.remove(); abrirNotif(i); };
     caixa.appendChild(el);
     setTimeout(() => el.remove(), 12000);
   });
   if (novos.length > 3) toast(`+${novos.length - 3} notificações. Toque no sino para ver.`);
   if ('Notification' in window && Notification.permission === 'granted' && document.hidden && navigator.serviceWorker) {
-    navigator.serviceWorker.ready.then(reg => novos.slice(0, 5).forEach(i => reg.showNotification(i.numero + ' · ' + ((ETAPA_NOTIF[i.etapa] || [i.etapa])[0]), {
+    navigator.serviceWorker.ready.then(reg => novos.slice(0, 5).forEach(i => reg.showNotification((i.numero ? i.numero + ' · ' : '') + ((ETAPA_NOTIF[i.etapa] || [i.etapa])[0]), {
       body: i.texto + (i.resumo ? ' — ' + i.resumo : '') + (S.sess.obras.length > 1 ? ' (' + i.obra_nome + ')' : ''), icon: 'icon-192.png', badge: 'icon-192.png', tag: i.id, data: { url: urlNotif(i) },
       vibrate: [200, 100, 200], silent: false, renotify: true
     }))).catch(() => {});
@@ -966,6 +983,7 @@ async function vNovo() {
     <label>Precisa estar na obra até<input type="date" name="necessidade" min="${hoje()}">${datas('necessidade')}</label>
     <h3 style="margin:6px 0 0">Materiais</h3><div class="itens" id="itens"></div>
     <button type="button" class="btn sec" id="add">${ic('plus')} Adicionar material</button>
+    ${D.gerenciada ? `<label>Por que precisamos <small>(${esc(D.gerenciada.cliente)} vê quando autorizar a compra)</small><textarea name="motivo" rows="2" placeholder="ex: início da rede de água na quadra 3 na semana que vem"></textarea></label>` : ''}
     <label>Observações<textarea name="observacoes" placeholder="Opcional: marca, especificação, local de descarga…"></textarea></label>
     <button class="btn full">Enviar pedido</button></form>
     <datalist id="dl-mat">${mats.map(m => `<option value="${esc(m.descricao)}">${esc(m.unidade || '')}</option>`).join('')}</datalist>`);
@@ -1000,7 +1018,7 @@ async function vNovo() {
     });
     b.disabled = true; b.textContent = 'Enviando…';
     try {
-      const r = await api('pedido_criar', { frente: f.frente.value, prioridade: f.prioridade.value, necessidade: f.necessidade.value, observacoes: f.observacoes.value, itens });
+      const r = await api('pedido_criar', { frente: f.frente.value, prioridade: f.prioridade.value, necessidade: f.necessidade.value, observacoes: f.observacoes.value, motivo: f.motivo ? f.motivo.value : '', itens });
       toast(r.msg); S.ped = null;
       location.hash = '#/pedido/' + enc(r.numero);
     } catch (x) { toast(x.message, 1); b.disabled = false; b.textContent = 'Enviar pedido'; }
@@ -1062,7 +1080,15 @@ async function vPedido(numero) {
   const direto = p.condicao === 'Faturamento direto';
   const passo = (t, feito, atual, bloq) => `<div class="${feito ? 'feito' : bloq ? 'bloq' : atual ? 'atual' : ''}">${t}</div>`;
   const aprov = ['Aprovado', 'Concluído'].includes(st);
-  const passos = st === 'Cancelado' ? '' : `<div class="passos">
+  // obra gerenciada: o cliente autoriza e paga; a Size acompanha até o material chegar
+  const cliFluxo = p.fin === 'Cliente' || (!!S.dados.gerenciada && !aprov);
+  const passos = st === 'Cancelado' ? '' : cliFluxo ? `<div class="passos">
+    ${passo('Autorização', st !== 'Aguardando autorização', st === 'Aguardando autorização')}
+    ${passo('Cotação', !['Aguardando autorização', 'Aberto', 'Em cotação'].includes(st), ['Aberto', 'Em cotação'].includes(st))}
+    ${passo('Cliente autoriza', aprov, st === 'Aguardando cliente')}
+    ${passo('Fornecedor ciente', !!p.forn_ciente_em, aprov && !p.forn_ciente_em)}
+    ${passo('Recebimento', p.entrega === 'Recebido', aprov && !!p.forn_ciente_em && p.entrega !== 'Recebido')}
+  </div>` : `<div class="passos">
     ${passo('Cotação', !['Aberto', 'Em cotação'].includes(st), ['Aberto', 'Em cotação'].includes(st))}
     ${passo('Aprovação', aprov, st === 'Aguardando aprovação')}
     ${direto ? passo('Pagamento', p.fin === 'Pago', p.fin === 'Aguardando pagamento') : ''}
@@ -1073,10 +1099,13 @@ async function vPedido(numero) {
   </div>`;
 
   const A = [];
+  if (st === 'Aguardando autorização' && can('compras_aprovar')) A.push(['autorizar', 'Autorizar requisição']);
   if (['Aberto', 'Em cotação'].includes(st)) {
     if (can('compras_cotar')) A.push(['cotar', 'Pedir cotação', 'sec'], ['orc', 'Registrar orçamento', d.orcamentos.length ? 'sec' : '']);
-    if (can('compras_definir') && d.orcamentos.length) A.push(['definir', 'Definir compra']);
+    if (can('compras_definir') && d.orcamentos.length && S.dados.gerenciada) A.push(['enviarcli', 'Enviar ao cliente']);
+    if (can('compras_definir') && d.orcamentos.length) A.push(['definir', 'Definir compra', S.dados.gerenciada ? 'sec' : '']);
   }
+  if (st === 'Aguardando cliente' && can('compras_definir')) A.push(['recolher', 'Retirar do cliente', 'sec']);
   if (st === 'Aguardando aprovação' && can('compras_aprovar')) A.push(['aprovar', 'Aprovar compra'], ['devolver', 'Reprovar', 'perigo']);
   if (st === 'Aprovado') {
     if (['Aguardando pagamento', 'A pagar'].includes(p.fin) && can('financeiro')) A.push(['pagar', 'Registrar pagamento']);
@@ -1099,8 +1128,15 @@ async function vPedido(numero) {
         <dt>Aberto em</dt><dd>${fdh(p.criado_em)} · ${esc(p.solicitante)}</dd>
         ${p.frente ? `<dt>Frente</dt><dd>${esc(p.frente)}</dd>` : ''}
         ${p.necessidade ? `<dt>Necessário até</dt><dd class="${vencido(p.necessidade) && FILTROS.andamento.f(p) && p.entrega !== 'Recebido' ? 'atrasado' : ''}">${fd(p.necessidade)}</dd>` : ''}
+        ${p.motivo ? `<dt>Por quê</dt><dd>${esc(p.motivo)}</dd>` : ''}
         ${p.observacoes ? `<dt>Obs.</dt><dd>${esc(p.observacoes)}</dd>` : ''}
+        ${p.autorizado_por ? `<dt>Autorizado</dt><dd>${esc(p.autorizado_por)} · ${fdh(p.autorizado_em)}</dd>` : ''}
       </dl>
+      ${st === 'Aguardando autorização' ? `<div class="aviso warn">Requisição de ${esc(p.solicitante)}: precisa da sua autorização antes de pedir cotação.</div>` : ''}
+      ${st === 'Aguardando cliente' ? `<div class="aviso info">${ic('clock')} Enviado em ${fdh(p.cli_enviado_em)} para <b>${esc((S.dados.gerenciada || {}).cliente || 'o cliente')}</b> escolher o fornecedor e autorizar. Você é avisado quando ele decidir.</div>` : ''}
+      ${st === 'Em cotação' && p.cli_recusa ? `<div class="aviso warn"><b>O cliente não autorizou:</b> ${esc(p.cli_recusa)}</div>` : ''}
+      ${st === 'Aprovado' && p.fin === 'Cliente' && !p.forn_ciente_em ? `<div class="aviso ok cli-ok"><b>${esc(p.aprovado_por)} autorizou</b> em ${fdh(p.aprovado_em)}. A ordem de compra foi por e-mail${forn && forn.email ? '' : ' (fornecedor sem e-mail)'}. Avise ${esc(p.fornecedor)} pelo WhatsApp: ele abre o link, vê a ordem e confirma.
+        <div class="acoes" style="margin-top:8px">${forn && forn.telefone ? `<a class="btn" id="waForn" target="_blank" rel="noopener" href="#">${ic('send')} Avisar pelo WhatsApp</a>` : ''}<button type="button" class="btn sec" id="cpForn">Copiar mensagem</button></div></div>` : ''}
     </div>
 
     ${p.nf_alerta ? `<div class="card"><div class="aviso warn"><b>Nota fiscal com diferença</b><br>${esc(p.nf_alerta).replace(/\n/g, '<br>')}
@@ -1114,22 +1150,24 @@ async function vPedido(numero) {
     ${p.fornecedor ? `<div class="card"><h3>Compra</h3><dl class="kv">
       <dt>Fornecedor</dt><dd>${esc(p.fornecedor)}${forn && forn.telefone ? ` · <a href="${wa(forn.telefone, `Olá! Sobre o pedido ${p.numero} da obra ${S.dados.obra.nome} — Size Engenharia.`)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}</dd>
       ${d.valores !== false ? `<dt>Valor</dt><dd>${brl(p.valor_total)}</dd>` : ''}
-      <dt>Condição</dt><dd>${esc(p.condicao)}${p.prazo_fat ? ' ' + esc(p.prazo_fat) + ' dias' : ''}</dd>
+      <dt>Condição</dt><dd>${esc(p.condicao)}${p.prazo_fat ? ' ' + esc(p.prazo_fat) + ' dias' : ''}${p.parcelas ? ' · ' + esc(p.parcelas) : ''}</dd>
+      ${p.forn_ciente_em ? `<dt>Fornecedor</dt><dd>confirmou o pedido em ${fdh(p.forn_ciente_em)}</dd>` : ''}
       ${p.previsao ? `<dt>Previsão</dt><dd>${fd(p.previsao)}</dd>` : ''}
       ${p.aprovado_por ? `<dt>Aprovado</dt><dd>${esc(p.aprovado_por)} · ${fdh(p.aprovado_em)}</dd>` : ''}
       ${p.excecao_orc ? `<dt>Exceção</dt><dd class="atrasado">${esc(p.excecao_orc)}</dd>` : ''}
       ${p.liberado_em ? `<dt>Liberado</dt><dd>${fdh(p.liberado_em)}</dd>` : ''}
       ${p.nf_numero ? `<dt>Nota fiscal</dt><dd>${esc(p.nf_numero)} · ${fd(p.nf_em)}${p.nf_valor ? ' · ' + brl(p.nf_valor) : ''}${p.nf_chave ? `<br><small class="nf-chave">${String(p.nf_chave).split(' ').map(c => esc(c.replace(/^NFe/, '').replace(/(\d{4})(?=\d)/g, '$1 '))).join('<br>')}</small>` : ''}</dd>` : ''}
       ${p.vencimento ? `<dt>Vencimento</dt><dd class="${p.fin !== 'Pago' && vencido(p.vencimento) ? 'atrasado' : ''}">${fd(p.vencimento)}</dd>` : ''}
-      ${p.fin ? `<dt>Financeiro</dt><dd>${esc(p.fin)}${p.pago_em ? ' em ' + fd(p.pago_em) + (p.forma_pagto ? ' · ' + esc(p.forma_pagto) : '') : ''}</dd>` : ''}
+      ${p.fin === 'Cliente' ? '<dt>Pagamento</dt><dd>feito pelo cliente</dd>' : p.fin ? `<dt>Financeiro</dt><dd>${esc(p.fin)}${p.pago_em ? ' em ' + fd(p.pago_em) + (p.forma_pagto ? ' · ' + esc(p.forma_pagto) : '') : ''}</dd>` : ''}
     </dl></div>` : ''}
 
     ${d.valores === false ? '' : `<div class="card"><h3>Orçamentos</h3>
       <div class="meta ${minOk ? 'aviso ok' : 'aviso warn'}"><span>${plural(d.fornecedores_orcados, 'fornecedor', 'fornecedores')} com orçamento · mínimo exigido: ${d.minimo}</span>${minOk ? '✓' : ''}</div>
       ${p.cotado_a ? `<small>Cotação enviada a: ${esc(p.cotado_a)}</small>` : ''}
       ${['Aberto', 'Em cotação'].includes(st) && can('compras_cotar') && p.cotado_a ? '<p><button class="linkbtn" id="capt">Buscar respostas no e-mail agora</button></p>' : ''}
-      ${d.orcamentos.map(o => `<div class="orc ${o.fornecedor_cod && o.fornecedor_cod === p.fornecedor_cod ? 'venc' : ''}"><div class="corpo"><b>${esc(o.fornecedor)}</b> ${o.valor !== '' ? '· ' + brl(o.valor) : '<small class="atrasado">· sem valor</small>'}
-        <br><small>${[o.prazo_entrega && 'entrega ' + o.prazo_entrega, o.condicao, o.origem === 'e-mail' ? 'recebido por e-mail' : '', fdh(o.recebido_em)].filter(Boolean).map(esc).join(' · ')}</small></div>
+      ${d.orcamentos.map(o => `<div class="orc ${o.fornecedor_cod && o.fornecedor_cod === p.fornecedor_cod ? 'venc' : ''}"><div class="corpo"><b>${esc(o.fornecedor)}</b> ${o.valor !== '' ? '· ' + brl(o.valor) : '<small class="atrasado">· sem valor</small>'}${String(o.id) === String(p.cli_recomendado) ? ' <span class="badge b-cli">recomendado ao cliente</span>' : ''}
+        ${opcoesOrc(o).length ? `<div class="orc-conds">${opcoesOrc(o).sort((a, b) => num(a.valor) - num(b.valor)).map(x => `<span>${esc(condTxt(x))} <b>${brl(x.valor)}</b></span>`).join('')}</div>` : ''}
+        <small>${[o.prazo_entrega && 'entrega ' + o.prazo_entrega, opcoesOrc(o).length ? '' : o.condicao, o.origem === 'e-mail' ? 'recebido por e-mail' : '', fdh(o.recebido_em)].filter(Boolean).map(esc).join(' · ')}</small></div>
         ${o.arquivo_id ? `<button class="btn sec peq" data-ver="${esc(o.arquivo_id)}">Ver</button>` : ''}
         ${['Aberto', 'Em cotação'].includes(st) && can('compras_cotar') ? `<button class="btn sec peq" data-orc="${esc(o.id)}">Editar</button>` : ''}</div>`).join('') || '<p class="vazio" style="padding:10px">Nenhum orçamento ainda.</p>'}
     </div>`}
@@ -1149,9 +1187,19 @@ async function vPedido(numero) {
   if ($('#nfOk')) $('#nfOk').onclick = () => mNFOk(d);
   const ACOES = {
     cotar: () => mCotar([p.numero]), orc: () => mOrc(d), definir: () => mDefinir(d), aprovar: () => mAprovar(d), devolver: () => mMotivo(d, 'pedido_devolver', 'Reprovar compra', 'Reprovar', 'A compra volta para Compras refazer a cotação. Para desistir do pedido de vez, use "Cancelar".'),
+    autorizar: async () => { if (!confirm('Autorizar esta requisição? Depois disso Compras pode pedir cotação.')) return; try { await depois(await api('pedido_autorizar', { numero: p.numero })); } catch (e) { toast(e.message, 1); } },
+    enviarcli: () => mEnviarCli(d), recolher: async () => { if (!confirm('Tirar este pedido do cliente e voltar para cotação?')) return; try { await depois(await api('pedido_recolher', { numero: p.numero })); } catch (e) { toast(e.message, 1); } },
     pagar: () => mPagar(d), liberar: () => mLiberar(d), receber: () => mReceber(d), nf: () => mNF(d), anexar: () => mAnexar(d), portal: () => mPortal(d), cancelar: () => mMotivo(d, 'pedido_cancelar', 'Cancelar pedido', 'Cancelar pedido')
   };
   $$('[data-acao]').forEach(b => { b.onclick = ACOES[b.dataset.acao]; });
+  if ($('#cpForn')) {
+    // mensagem pronta para o fornecedor (o link mostra a ordem de compra, os dados de faturamento e o botão "Recebi o pedido")
+    const txt = url => `Olá${forn && forn.contato ? ', ' + forn.contato : ''}! Aqui é da ${(S.sess && S.sess.empresa) || 'Size Engenharia'}. O pedido ${p.numero} da obra ${S.dados.obra.nome} foi AUTORIZADO: ${p.condicao}${p.prazo_fat ? ' ' + p.prazo_fat + ' dias' : ''}${p.parcelas ? ' (' + p.parcelas + ')' : ''} · ${brl(p.valor_total)}.\nAbra o link para ver a ordem de compra e os dados de faturamento e confirme que recebeu: ${url}`;
+    api('forn_link', { fornecedor: p.fornecedor_cod, numeros: [p.numero] }).then(r => {
+      if ($('#waForn')) $('#waForn').href = wa(forn.telefone, txt(r.url));
+      $('#cpForn').onclick = async () => { try { await navigator.clipboard.writeText(txt(r.url)); toast('Mensagem copiada. Cole no WhatsApp.'); } catch (e) { toast('Não deu para copiar.', 1); } };
+    }).catch(e => toast(e.message, 1));
+  }
   if ($('#capt')) $('#capt').onclick = async e => {
     e.target.disabled = true; e.target.textContent = 'Buscando…';
     try { await depois(await api('capturar_emails')); } catch (x) { toast(x.message, 1); e.target.disabled = false; }
@@ -1225,15 +1273,33 @@ function mOrc(d, o) {
   modal(o ? 'Editar orçamento' : 'Registrar orçamento', `
     <label>Fornecedor<select name="forn" required><option value="">Escolha…</option>${fs.map(f => `<option value="${esc(f.codigo)}" ${o && o.fornecedor_cod === f.codigo ? 'selected' : ''}>${esc(f.nome)}</option>`).join('')}</select></label>
     ${o && !o.fornecedor_cod ? `<div class="aviso warn">Recebido de ${esc(o.fornecedor)} — escolha o fornecedor cadastrado.</div>` : ''}
-    <div class="g2"><label>Valor total (R$)<input name="valor" inputmode="decimal" value="${o && o.valor !== '' ? esc(String(o.valor).replace('.', ',')) : ''}" placeholder="0,00"></label>
-    <label>Prazo de entrega<input name="prazo" value="${esc(o?.prazo_entrega || '')}" placeholder="ex: 5 dias"></label></div>
-    <label>Condição de pagamento<input name="cond" value="${esc(o?.condicao || '')}" placeholder="ex: 30 dias / à vista"></label>
+    <label>Prazo de entrega<input name="prazo" value="${esc(o?.prazo_entrega || '')}" placeholder="ex: 5 dias"></label>
+    ${o && !opcoesOrc(o).length && o.valor !== '' ? `<div class="aviso info">Registrado antes: ${brl(o.valor)}${o.condicao ? ' · ' + esc(o.condicao) : ''}. Preencha as condições abaixo para atualizar.</div>` : ''}
+    ${camposCond(o ? opcoesOrc(o) : [], S.dados.regras.prazo)}
     ${campoArquivo('arq', o ? 'Trocar arquivo' : 'PDF ou foto do orçamento', !o)}
     ${o ? '<button type="button" class="btn perigo" id="exc">Excluir orçamento</button>' : ''}`, {
     ok: 'Salvar',
-    onOk: async f => depois(await api('orcamento_salvar', { pedido: d.pedido.numero, id: o?.id, fornecedor_cod: f.forn.value, valor: f.valor.value, prazo_entrega: f.prazo.value, condicao: f.cond.value, arquivo: await lerArquivo(f.arq) }))
+    onOk: async f => { const op = lerCond(f); if (!op.length && !(o && o.valor !== '')) throw new Error('Informe o valor de pelo menos uma condição.'); return depois(await api('orcamento_salvar', { pedido: d.pedido.numero, id: o?.id, fornecedor_cod: f.forn.value, opcoes: op, valor: op.length ? '' : o.valor, condicao: op.length ? '' : o.condicao, prazo_entrega: f.prazo.value, arquivo: await lerArquivo(f.arq) })); }
   });
   if (o) $('#exc').onclick = async () => { if (!confirm('Excluir este orçamento?')) return; try { fecharModal(); await depois(await api('orcamento_excluir', { pedido: d.pedido.numero, id: o.id })); } catch (e) { toast(e.message, 1); } };
+}
+
+/* envia as cotações para o cliente escolher e autorizar no portal (obra gerenciada) */
+function mEnviarCli(d) {
+  const p = d.pedido, G = S.dados.gerenciada || {};
+  const menor = o => Math.min(...(opcoesOrc(o).length ? opcoesOrc(o).map(x => num(x.valor)) : [num(o.valor) || Infinity]));
+  const orcs = d.orcamentos.filter(o => menor(o) < Infinity).sort((a, b) => menor(a) - menor(b));
+  if (!orcs.length) return toast('Registre um orçamento com valor antes.', 1);
+  modal(`${ic('send')} Enviar ao cliente`, `<p style="margin-top:0">${esc(G.cliente || 'O cliente')} recebe o aviso no portal, no celular e por e-mail, vê os orçamentos do mais barato para o mais caro e escolhe o fornecedor e a condição. Ao autorizar, a ordem de compra vai sozinha para o fornecedor.</p>
+    <label>Por que precisamos <small>(o cliente lê)</small><textarea name="motivo" rows="2" placeholder="ex: início da rede de água na quadra 3">${esc(p.motivo || '')}</textarea></label>
+    <div><b style="font-size:.85rem;color:var(--navy)">Sua recomendação</b><div class="env-orcs">${orcs.map((o, i) => `<label class="env-orc"><input type="radio" name="rec" value="${esc(o.id)}" ${i === 0 ? 'checked' : ''}>
+      <span><b>${esc(o.fornecedor)}</b> · a partir de ${brl(menor(o))}<br><small>${opcoesOrc(o).length ? opcoesOrc(o).map(x => esc(condTxt(x)) + ' ' + brl(x.valor)).join(' · ') : esc(o.condicao || '')}${o.prazo_entrega ? ' · entrega ' + esc(o.prazo_entrega) : ''}${o.arquivo_id ? '' : ' · <span class="atrasado">sem PDF</span>'}</small></span></label>`).join('')}
+      <label class="env-orc"><input type="radio" name="rec" value=""><span>Sem recomendação</span></label></div></div>
+    <label>Recado para o cliente <small>(opcional)</small><textarea name="nota" rows="2" placeholder="ex: recomendo a Ferragens: preço bom e entrega no prazo"></textarea></label>
+    ${d.fornecedores_orcados < d.minimo ? `<div class="aviso warn">Só ${d.fornecedores_orcados} de ${d.minimo} orçamentos exigidos pela regra da obra. Dá para enviar mesmo assim: o cliente decide.</div>` : ''}`, {
+    ok: 'Enviar ao cliente',
+    onOk: async f => depois(await api('pedido_enviar_cliente', { numero: p.numero, recomendado: f.rec.value, nota: f.nota.value, motivo: f.motivo.value }))
+  });
 }
 
 function minPara(valor) {

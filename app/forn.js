@@ -61,14 +61,25 @@ async function carregar() {
 const tabelaItens = (p, comRecebido) => `<div class="rolar"><table class="tab"><tr><th>Material</th><th class="n">Qtd</th>${comRecebido ? '<th class="n">Recebido</th>' : ''}</tr>
   ${p.itens.map(i => `<tr><td>${esc(i.descricao)}</td><td class="n">${nf(i.qtd)} ${esc(i.unidade)}</td>${comRecebido ? `<td class="n">${nf((p.compra.recebido.find(r => r.item === i.item) || {}).qtd_recebida)}</td>` : ''}</tr>`).join('')}</table></div>`;
 
+/* condições de pagamento: o fornecedor preenche o valor de cada uma que aceita (à vista costuma sair mais em conta) */
+const condTxt = x => x.tipo === 'avista' ? 'À vista / faturamento direto' : x.tipo === 'faturado' ? `Faturado ${x.dias || 30} dias` : `Parcelado ${x.parcelas || 2}×${x.dias ? ' a cada ' + x.dias + ' dias' : ''}`;
+function camposCond(L) {
+  const g = t => (L || []).find(x => x.tipo === t) || {}, v = x => x.valor ? esc(String(x.valor).replace('.', ',')) : '';
+  const a = g('avista'), f = g('faturado'), p = g('parcelado');
+  return `<div class="conds"><b>Condições de pagamento</b><small>Preencha o valor total de cada condição que você aceita. Pode ser só uma.</small>
+    <div class="cond" data-cond="avista"><span>À vista / faturamento direto</span><label>Valor total (R$)<input data-v inputmode="decimal" placeholder="0,00" value="${v(a)}"></label></div>
+    <div class="cond" data-cond="faturado"><span>Faturado (boleto)</span><label>Dias<input data-d inputmode="numeric" value="${esc(f.dias || 30)}"></label><label>Valor total (R$)<input data-v inputmode="decimal" placeholder="0,00" value="${v(f)}"></label></div>
+    <div class="cond" data-cond="parcelado"><span>Parcelado</span><label>Parcelas<input data-p inputmode="numeric" value="${esc(p.parcelas || 3)}"></label><label>A cada (dias)<input data-d inputmode="numeric" value="${esc(p.dias || 30)}"></label><label>Valor total (R$)<input data-v inputmode="decimal" placeholder="0,00" value="${v(p)}"></label></div></div>`;
+}
+const lerCond = el => [...el.querySelectorAll('[data-cond]')].map(c => ({ tipo: c.dataset.cond, valor: (c.querySelector('[data-v]') || {}).value || '', dias: (c.querySelector('[data-d]') || {}).value || '', parcelas: (c.querySelector('[data-p]') || {}).value || '' })).filter(x => x.valor.trim());
+
 function blocoCotacao(p) {
   const o = p.orcamento;
-  return `${o ? `<div class="aviso ok">Orçamento enviado em ${esc(fd(o.enviado_em))}: <b>${brl(o.valor)}</b> · entrega ${esc(o.prazo_entrega)}${o.condicao ? ' · ' + esc(o.condicao) : ''}. Você pode atualizar abaixo enquanto a cotação estiver aberta.</div>` : ''}
+  return `${o ? `<div class="aviso ok">Orçamento enviado em ${esc(fd(o.enviado_em))}: ${o.opcoes && o.opcoes.length ? o.opcoes.map(x => esc(condTxt(x)) + ' <b>' + brl(x.valor) + '</b>').join(' · ') : '<b>' + brl(o.valor) + '</b>' + (o.condicao ? ' · ' + esc(o.condicao) : '')} · entrega ${esc(o.prazo_entrega)}. Você pode atualizar abaixo enquanto a cotação estiver aberta.</div>` : ''}
     <form class="grid" data-acao="forn_orcamento" data-num="${esc(p.numero)}">
       <h3 style="margin:4px 0 0">${o ? 'Atualizar orçamento' : 'Enviar orçamento'}</h3>
-      <div class="g2"><label>Valor total (R$)<input name="valor" inputmode="decimal" required placeholder="0,00" value="${o ? esc(String(o.valor).replace('.', ',')) : ''}"></label>
-      <label>Prazo de entrega<input name="prazo_entrega" required placeholder="ex: 3 dias úteis" value="${esc(o?.prazo_entrega || '')}"></label></div>
-      <label>Condição de pagamento<input name="condicao" placeholder="ex: 28 dias boleto / à vista PIX" value="${esc(o?.condicao || D.fornecedor.condicao || '')}"></label>
+      ${camposCond(o && o.opcoes)}
+      <label>Prazo de entrega<input name="prazo_entrega" required placeholder="ex: 3 dias úteis" value="${esc(o?.prazo_entrega || '')}"></label>
       <label>Observações <small>(opcional)</small><input name="obs" placeholder="marca, validade da proposta, frete…"></label>
       <label>Orçamento em PDF ou foto <small>(opcional)</small><input type="file" name="arquivo" accept="application/pdf,image/*"></label>
       <button class="btn">${o ? 'Atualizar orçamento' : 'Enviar orçamento'}</button>
@@ -77,13 +88,18 @@ function blocoCotacao(p) {
 
 function blocoCompra(p) {
   const c = p.compra;
-  const situacao = c.fin === 'Aguardando pagamento'
+  const fat = c.faturar ? `<div class="aviso info"><b>Faturar em nome de ${esc(c.faturar.nome)}</b>${c.faturar.cnpj ? ' · CNPJ ' + esc(c.faturar.cnpj) : ''}${c.faturar.cidade ? ' · ' + esc(c.faturar.cidade) : ''}${c.faturar.email ? `<br>Envie a nota fiscal e o boleto para <b>${esc(c.faturar.email)}</b> e também aqui embaixo.` : ''}<br><small>O pagamento é feito pelo cliente; a compra é administrada pela ${esc(D.empresa)}.</small></div>` : '';
+  const ciente = c.ciente ? `<div class="aviso ok">Você confirmou o recebimento do pedido em ${esc(fd(c.ciente))}.</div>`
+    : `<div class="ciente"><div><b>Recebeu este pedido?</b><br><small>Confirme para a ${esc(D.empresa)} saber que você já está providenciando.</small></div><button type="button" class="btn" data-ciente="${esc(p.numero)}">Recebi o pedido</button></div>`;
+  const situacao = c.fin === 'Cliente'
+    ? `<div class="aviso ok"><b>Compra autorizada.</b> Entrega liberada: ${esc(D.obra.nome)}${D.obra.endereco ? ' — ' + esc(D.obra.endereco) : ''}.${c.entrega === 'Recebido' ? ' Material recebido na obra. Obrigado!' : ''}</div>${ciente}${fat}`
+    : c.fin === 'Aguardando pagamento'
     ? '<div class="aviso warn"><b>Aguardando pagamento antecipado.</b> Assim que for pago, o comprovante aparece aqui e a entrega fica liberada.</div>'
     : c.liberada
       ? `<div class="aviso ok"><b>Entrega liberada.</b> Local: ${esc(D.obra.nome)}${D.obra.endereco ? ' — ' + esc(D.obra.endereco) : ''}.${c.entrega === 'Recebido' ? ' Material recebido na obra. Obrigado!' : ''}</div>`
       : '<div class="aviso info"><b>Compra aprovada.</b> Aguarde a liberação da entrega pela Size. Você já pode informar a data prevista.</div>';
   return `${situacao}
-    <dl class="kv"><dt>Valor</dt><dd>${brl(c.valor)}</dd><dt>Pagamento</dt><dd>${esc(c.condicao)}${c.prazo_fat ? ' ' + esc(c.prazo_fat) + ' dias' : ''}${c.pago_em ? ' · pago em ' + fd(c.pago_em) : ''}</dd>
+    <dl class="kv"><dt>Valor</dt><dd>${brl(c.valor)}</dd><dt>Pagamento</dt><dd>${esc(c.condicao)}${c.prazo_fat ? ' ' + esc(c.prazo_fat) + ' dias' : ''}${c.parcelas ? ' · ' + esc(c.parcelas) : ''}${c.pago_em ? ' · pago em ' + fd(c.pago_em) : ''}</dd>
       ${c.previsao ? `<dt>Entrega prevista</dt><dd>${fd(c.previsao)}</dd>` : ''}${c.nf_numero ? `<dt>Nota fiscal</dt><dd>${esc(c.nf_numero)}${c.nf_em ? ' · ' + fd(c.nf_em) : ''}</dd>` : ''}</dl>
     ${c.comprovantes.length || (c.ordens || []).length ? `<div class="acoes" style="margin:10px 0">${(c.ordens || []).slice(-1).map(a => `<button type="button" class="btn sec peq" data-comp="${esc(a.id)}" data-num="${esc(p.numero)}">Ordem de compra (PDF)</button>`).join('')}${c.comprovantes.map(a => `<button type="button" class="btn sec peq" data-comp="${esc(a.id)}" data-num="${esc(p.numero)}">Comprovante: ${esc(a.nome)}</button>`).join('')}</div>` : ''}
     ${c.entrega !== 'Recebido' ? `<form class="grid" data-acao="forn_entrega" data-num="${esc(p.numero)}" style="margin-top:14px">
@@ -120,12 +136,19 @@ function desenhar() {
       b.disabled = true; b.textContent = 'Enviando…';
       try {
         const d = { numero: f.dataset.num };
-        $$('input', f).forEach(i => { if (i.type !== 'file') d[i.name] = i.value; });
+        $$('input', f).forEach(i => { if (i.type !== 'file' && i.name) d[i.name] = i.value; });
+        if ($('[data-cond]', f)) { d.opcoes = lerCond(f); if (!d.opcoes.length) throw new Error('Informe o valor de pelo menos uma condição de pagamento.'); }
         const arq = $('input[type=file]', f);
         if (arq) d.arquivo = await lerArquivo(arq);
         toast((await api(f.dataset.acao, d)).msg);
         await carregar();
       } catch (x) { toast(x.message, 1); b.disabled = false; b.textContent = t; }
+    };
+  });
+  $$('[data-ciente]').forEach(b => {
+    b.onclick = async () => {
+      b.disabled = true;
+      try { toast((await api('forn_ciente', { numero: b.dataset.ciente })).msg); await carregar(); } catch (x) { toast(x.message, 1); b.disabled = false; }
     };
   });
   $$('[data-comp]').forEach(b => {

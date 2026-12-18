@@ -13,6 +13,13 @@ const CLI_GERAIS_ = ['sessao', 'trocarSenha', 'notificacoes', 'push_registrar', 
 const CLI_MODULOS_ = { cronograma: 'Cronograma', diario: 'Diário de obra', fvs: 'Qualidade (FVS)', financeiro: 'Financeiro (contratos, medições e pagamentos)', documentos: 'Documentos (contratos, aditivos, ART, projetos…)' };
 const CLI_MODELOS_ = { gestao: ['cronograma', 'diario', 'fvs', 'financeiro', 'documentos'], global: ['cronograma', 'diario', 'fvs', 'documentos'] };
 const CLI_COR_PADRAO_ = '#1D6F5F';
+/* segunda cor do portal (detalhes, faixas e destaques): a escolhida no cadastro ou, sem ela, um tom escuro da cor principal */
+function cliCor2_(c) {
+  if (/^#[0-9a-f]{6}$/i.test(String(c.cor2 || ''))) return String(c.cor2).toUpperCase();
+  const h = /^#[0-9a-f]{6}$/i.test(String(c.cor || '')) ? String(c.cor) : CLI_COR_PADRAO_, n = parseInt(h.slice(1), 16);
+  const k = v => Math.round(v * 0.38).toString(16).padStart(2, '0');
+  return ('#' + k(n >> 16 & 255) + k(n >> 8 & 255) + k(n & 255)).toUpperCase();
+}
 
 const CLI_TIPOS_ = { gestao: 'Gerenciamento', global: 'Execução', personalizado: 'Personalizado' };
 const cliMods_ = v => [].concat(Array.isArray(v) ? v : String(v || '').split(',')).map(s => String(s).trim()).filter(m => CLI_MODULOS_[m]);
@@ -24,7 +31,9 @@ function cliEmps_(c) {
   if (!Array.isArray(L)) L = c.obra_id ? [{ obra: String(c.obra_id), modelo: c.modelo, modulos: cliModulos_(c) }] : [];
   return L.filter(e => e && e.obra).map(e => {
     const modelo = CLI_MODELOS_[e.modelo] ? e.modelo : 'personalizado';
-    return { obra: String(e.obra), modelo: modelo, modulos: modelo === 'personalizado' ? cliMods_(e.modulos) : CLI_MODELOS_[modelo].slice(), foto: e.foto || '', desde: e.desde || '', orcamento: e.orcamento || '' };
+    // compras pelo portal (o cliente autoriza os pedidos de material): opção ligada à parte em cada empreendimento
+    const mods = (modelo === 'personalizado' ? cliMods_(e.modulos) : CLI_MODELOS_[modelo].slice()).concat(e.compras ? ['compras'] : []);
+    return { obra: String(e.obra), modelo: modelo, modulos: mods, compras: !!e.compras, foto: e.foto || '', desde: e.desde || '', orcamento: e.orcamento || '' };
   });
 }
 /* o que cada login do cliente vê (Usuarios.portal_json): obras = 'todas' (inclusive as que vierem) ou a lista; orcamentos;
@@ -38,7 +47,8 @@ function cliAcesso_(u) {
 function cliEmpsU_(c, u) {
   const A = cliAcesso_(u);
   return cliEmps_(c).filter(e => A.obras === 'todas' || A.obras.indexOf(e.obra) >= 0)
-    .map(e => Object.assign({}, e, { modulos: A.modulos ? e.modulos.filter(m => A.modulos.indexOf(m) >= 0) : e.modulos }));
+    // compras (autorizar pedidos) acompanha o financeiro: login sem financeiro também não autoriza compras
+    .map(e => Object.assign({}, e, { modulos: A.modulos ? e.modulos.filter(m => A.modulos.indexOf(m === 'compras' ? 'financeiro' : m) >= 0) : e.modulos }));
 }
 function cliAchar_(id) {
   const k = 'cl|' + id;
@@ -58,7 +68,7 @@ function cliPub_(c, u) {
   const v = cliVer_(c).slice(3), q = cliVer_(c);
   const emps = E.map(e => { const o = obras.find(x => String(x.id) === String(e.obra)) || {}; return { id: e.obra, nome: o.nome || e.obra, sigla: o.sigla || '', endereco: o.endereco || '', modelo: e.modelo, tipo: CLI_TIPOS_[e.modelo], modulos: e.modulos }; });
   return {
-    id: String(c.id), nome: c.nome, empresa: c.empresa || '', cor: c.cor || CLI_COR_PADRAO_, slug: c.slug || '', empreendimentos: emps,
+    id: String(c.id), nome: c.nome, empresa: c.empresa || '', cor: c.cor || CLI_COR_PADRAO_, cor2: cliCor2_(c), slug: c.slug || '', empreendimentos: emps,
     // compatibilidade (app antigo aberto no celular): o primeiro empreendimento
     obra: emps.length > 0, modulos: emps.length ? emps[0].modulos : [], obra_nome: emps.length ? emps[0].nome : '',
     publicado: !!c.publicado_em, capa: pre && sim_(c.capa) ? pre + 'capa.jpg' + q : '', logo: pre && sim_(c.logo) ? pre + 'logo.png' + q : '', v: v, orcamentos: A.orcamentos ? cliPropostas_(c.id).length : 0, ve_orcamentos: A.orcamentos
@@ -281,6 +291,7 @@ function cliInicio_(q, ctx) {
     const d = cliDiariosLib_(ctx)[0];
     r.diario = d ? cliDiaResumo_(ctx, d, obraTab_(ctx, 'Producao').all(), obraTab_(ctx, 'FotosExec').all()) : null;
   }
+  if (ctx.mods.indexOf('compras') >= 0) r.compras = obraTab_(ctx, 'Pedidos').all().filter(p => p.status === 'Aguardando cliente').length;
   if (ctx.mods.indexOf('financeiro') >= 0) {
     try { const F = cliFinanceiro_(q, ctx); r.financeiro = F.total; r.medicao = F.medicoes[0] || null; } catch (e) { r.financeiro = null; }
   }
@@ -315,6 +326,10 @@ function cliNotif_(ctx) {
     if (mods.indexOf('financeiro') >= 0) obraTab_(cx, 'Medicoes').all().filter(m => (m.status === MED_ST_.ok && novo(m.aprovado_em)) || (m.status === MED_ST_.paga && novo(m.pago_em)))
       .forEach(m => add(op + 'm|' + m.id + '|' + m.status, 'cli_med', 'Medição ' + (m.numero || '') + ' · ' + (m.empreiteiro_nome || ''), m.status === MED_ST_.paga ? 'paga' : 'aprovada', '#/c/financeiro', m.status === MED_ST_.paga ? m.pago_em : m.aprovado_em));
     if (mods.indexOf('documentos') >= 0) ccDoCliente_(cx).filter(d => novo(d.criado_em)).forEach(d => add(op + 'doc|' + d.id, 'cli_doc', d.tipo + ' ' + d.numero + ' disponível', d.descricao, '#/c/documentos', d.criado_em));
+    if (mods.indexOf('compras') >= 0) obraTab_(cx, 'Pedidos').all().filter(p => p.status === 'Aguardando cliente' && p.cli_enviado_em instanceof Date).forEach(p => {
+      const dias = (Date.now() - p.cli_enviado_em.getTime()) / 864e5;   // depois de 2 dias sem resposta sai um lembrete (aviso novo)
+      add(op + 'c|' + p.numero + '|' + fmtVal_(p.cli_enviado_em) + (dias > 2 ? '|lembrete' : ''), 'cli_compra', (dias > 2 ? 'Lembrete: ' : '') + 'compra para autorizar' + (p.frente ? ' · ' + p.frente : ''), p.motivo || p.numero, '#/c/compra/' + encodeURIComponent(p.numero), p.cli_enviado_em);
+    });
     if (mods.indexOf('fvs') >= 0) cliFvsLista_(cx).filter(f => novo(f.aprovado_em)).forEach(f => add(op + 'f|' + f.id, 'cli_fvs', 'FVS ' + (f.numero || '') + ' aprovada', f.servico || f.modelo_nome, '#/c/qualidade', f.aprovado_em));
   });
   return itens;
@@ -335,7 +350,7 @@ function cliAdmin_(q, ctx) {
   const U = central_('Usuarios').all(), obras = central_('Obras').all(), props = central_('Propostas').all();
   return {
     clientes: central_('Clientes').all().map(c => { const E = cliEmps_(c); return Object.assign(pub_(c), {
-      empreendimentos: E.map(e => ({ obra: e.obra, modelo: e.modelo, modulos: e.modulos, foto: !!e.foto, nome: (obras.find(o => String(o.id) === e.obra) || {}).nome || e.obra })),
+      empreendimentos: E.map(e => ({ obra: e.obra, modelo: e.modelo, modulos: e.modulos.filter(m => m !== 'compras'), compras: e.compras, foto: !!e.foto, nome: (obras.find(o => String(o.id) === e.obra) || {}).nome || e.obra })),
       ativo: sim_(c.ativo), estagio: !sim_(c.ativo) ? 'Inativo' : E.length ? 'Obra' : 'Negociação', orcamentos: cliOrcResumo_(c.id), logo: sim_(c.logo), capa: sim_(c.capa),
       // na lista: todos os orçamentos ligados ao cliente (inclusive rascunho) e a logo publicada (com a versão)
       orc_total: Object.keys(props.filter(p => String(p.cliente_id) === String(c.id)).reduce((o, p) => { o[String(p.numero)] = 1; return o; }, {})).length,
@@ -376,7 +391,7 @@ function cliSalvar_(q, ctx) {
     if (vistos[id]) throw new Error('A mesma obra está duas vezes na lista de empreendimentos.');
     vistos[id] = 1;
     const modelo = CLI_MODELOS_[e.modelo] ? e.modelo : 'personalizado', mods = modelo === 'personalizado' ? cliMods_(e.modulos) : CLI_MODELOS_[modelo].slice();
-    return { obra: id, modelo: modelo, modulos: mods };
+    return { obra: id, modelo: modelo, modulos: mods, compras: !!e.compras };
   });
   if (!/^[a-z0-9][a-z0-9-]{2,39}$/.test(slug)) throw new Error('Endereço: só letras minúsculas, números e hífen (3 a 40).');
   if (!/^#[0-9a-f]{6}$/i.test(cor)) throw new Error('Cor inválida.');
@@ -390,7 +405,8 @@ function cliSalvar_(q, ctx) {
   c.nome = nome; c.empresa = String(d.empresa || '').trim(); c.cor = cor.toUpperCase();
   // dados cadastrais: preenchem o orçamento quando ele é ligado a este cliente
   c.cnpj = cliCnpj_(d.cnpj);
-  ['razao_social', 'cidade', 'contato', 'cargo', 'email', 'telefone'].forEach(k => { c[k] = String(d[k] || '').trim().slice(0, 150); });
+  ['razao_social', 'cidade', 'contato', 'cargo', 'email', 'telefone', 'email_fin'].forEach(k => { c[k] = String(d[k] || '').trim().slice(0, 150); });
+  c.cor2 = /^#[0-9a-f]{6}$/i.test(String(d.cor2 || '')) ? String(d.cor2).toUpperCase() : '';
   c.obs = String(d.obs || '').trim().slice(0, 1000);
   if (c.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c.email)) throw new Error('E-mail do contato inválido.');
   c.emps_json = JSON.stringify(novosE);
@@ -516,7 +532,7 @@ function cliArquivos_(c) {
     icons: [{ src: 'icon-192.png?v=' + v, sizes: '192x192', type: 'image/png', purpose: 'any' }, { src: 'icon-512.png?v=' + v, sizes: '512x512', type: 'image/png', purpose: 'any' },
       { src: 'icon-maskable-512.png?v=' + v, sizes: '512x512', type: 'image/png', purpose: 'maskable' }]
   };
-  const cfg = { id: String(c.id), slug: c.slug, nome: c.nome, empresa: c.empresa || '', cor: c.cor, capa: c._capa ? p + 'capa.jpg?v=' + v : '', logo: c._logo ? p + 'logo.png?v=' + v : '', v: v };
+  const cfg = { id: String(c.id), slug: c.slug, nome: c.nome, empresa: c.empresa || '', cor: c.cor, cor2: cliCor2_(c), capa: c._capa ? p + 'capa.jpg?v=' + v : '', logo: c._logo ? p + 'logo.png?v=' + v : '', v: v };
   return { 'index.html': index, 'manifest.json': JSON.stringify(manifest, null, 2), 'cliente.js': '// gerado pelo cadastro de clientes do sistema (não editar à mão)\nwindow.CLIENTE = ' + JSON.stringify(cfg) + ';\n' };
 }
 /* q.imagens (base64, recortadas no navegador): logo nova = 'logo.png' + os 4 ícones; 'capa.jpg' = fundo do login.
