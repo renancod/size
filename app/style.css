@@ -1998,3 +1998,5 @@ label.chk{display:flex;gap:8px;align-items:center;font-weight:500;color:var(--tx
 input[type=file]{max-width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .cl-sw input[type=color]{width:56px;flex:none;padding:4px}
 .cl-top{min-width:0}.cl-top b,.cl-top small{overflow-wrap:anywhere}
+/* link ou e-mail comprido quebra a linha em vez de sair do cartão */
+.aviso,.aviso a,.card a,.card small{overflow-wrap:anywhere}
