@@ -1991,3 +1991,10 @@ label.chk{display:flex;gap:8px;align-items:center;font-weight:500;color:var(--tx
   .pc-nav-obras small{color:var(--mute);font-size:.72rem;text-transform:uppercase;letter-spacing:.04em;padding:0 12px 4px}
   .pc-nav-obras a span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 }
+/* celular com fonte grande: campos (arquivo, cor) não empurram o cartão para fora da tela */
+.grid,.g2,label{grid-template-columns:minmax(0,1fr)}
+@media (min-width:640px){.g2{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.grid>*,.g2>*,label>*{min-width:0}
+input[type=file]{max-width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.cl-sw input[type=color]{width:56px;flex:none;padding:4px}
+.cl-top{min-width:0}.cl-top b,.cl-top small{overflow-wrap:anywhere}
