@@ -219,7 +219,12 @@ console.log(G.rodar('criarObraAvaResidence()'));
 
 // ---- portal do cliente com obra em andamento (login cliente / Cliente#2026x) e um envio de arquivos esperando a Size ----
 {
-  const cid = adm('cli_salvar', { cliente: { nome: 'Construtora Demo', empresa: 'Demo Incorporações', obra_id: obra, modelo: 'gestao', cor: '#1d6f5f', slug: 'construtora-demo' } }).id;
+  const jardins = adm('admin_dados').obras.find(o => o.nome === 'Residencial Jardins').id;
+  const cid = adm('cli_salvar', { cliente: { nome: 'Construtora Demo', empresa: 'Demo Incorporações', cor: '#1d6f5f', slug: 'construtora-demo',
+    empreendimentos: [{ obra, modelo: 'gestao' }, { obra: jardins, modelo: 'global' }] } }).id;
+  // o orçamento enviado (Loteamento Dunas) aparece no portal deste cliente
+  const enviado = G.rodar("String(central_('Propostas').all().find(p => p.status === 'Enviado').id)");
+  if (enviado) adm('prop_portal', { id: enviado, cliente_id: cid, modo: 'aberto' });
   adm('cli_usuario_salvar', { cliente_id: cid, usuario: { nome: 'Carlos Cliente', login: 'cliente' }, senha: 'Cliente#2026x' });
   const ct = call('trocarSenha', { token: call('login', { login: 'cliente', senha: 'Cliente#2026x' }).token, atual: 'Cliente#2026x', nova: 'Cliente#2026x' }).token;
   const pdf = n => ({ nome: n, mime: 'application/pdf', b64: Buffer.from('%PDF-1.4 ' + n).toString('base64') });

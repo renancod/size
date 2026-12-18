@@ -1631,10 +1631,15 @@ body.portal{background:var(--bg)}
   .pc-nav .pc-size.lado{display:flex;margin-top:auto;padding-top:12px;border-top:1px solid var(--line);justify-content:flex-start}
   .pc-view,.pc-rod{grid-column:2}.pc-view{padding:26px 30px;width:100%}
   .pc-hero{padding:30px 32px;min-height:190px}.pc-hero h1{font-size:2rem}
-  .pc-orc-grade{grid-template-columns:minmax(0,1fr) 330px}.pc-orc-grade>aside{position:sticky;top:20px}
+  /* duas colunas (itens + painel de aceite) só em tela larga: em notebook de 1024–1279 px a tabela ficava embaixo do painel */
   .pc-galeria{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}.pc-galeria .pc-foto{height:160px}
 }
 .pc-shell.muitos .pc-nav a{min-width:0;padding:4px 4px}
+/* celular com muitas abas: o menu de baixo rola de lado (nomes inteiros, sem encavalar) */
+@media (max-width:999px){.pc-shell.muitos .pc-nav{justify-content:flex-start;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}.pc-shell.muitos .pc-nav::-webkit-scrollbar{display:none}
+  .pc-shell.muitos .pc-nav.mais{-webkit-mask-image:linear-gradient(to right,#000 78%,transparent);mask-image:linear-gradient(to right,#000 78%,transparent)}
+  .pc-shell.muitos .pc-nav a{flex:none;min-width:66px;padding:4px 6px}.pc-shell.muitos .pc-nav a span{white-space:nowrap}}
+@media (min-width:1280px){.pc-orc-grade{grid-template-columns:minmax(0,1fr) 330px}.pc-orc-grade>aside{position:sticky;top:20px}}
 @media print{body.portal .pc-nav,body.portal .pc-top,body.portal .pc-acao,body.portal .pc-mini,body.portal .linkbtn{display:none!important}.pc-shell{display:block}.pc-orc-grade{display:block}}
 /* planilha aberta no portal: custo, BDI e administração */
 .pc-det{font-size:.76rem;color:#4B5565;margin-top:3px}.pc-det .linkbtn{font-size:.76rem;padding:0}

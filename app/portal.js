@@ -127,11 +127,16 @@ function pcNav() {
   // celular: o seletor fica no topo
   $('#pcObraTopo').innerHTML = vs ? `<button type="button" class="pc-obra-sel topo" data-trocar title="Trocar de empreendimento">${esc(E.sigla || E.nome)} ▾</button>` : '';
   pcMarcarNav();
+  // celular: esmaece a borda direita do menu enquanto houver mais abas para a direita (some no fim)
+  const fim = () => n.classList.toggle('mais', n.scrollWidth - n.scrollLeft - n.clientWidth > 6);
+  n.onscroll = fim; window.onresize = fim; fim();
   $$('[data-trocar]').forEach(b => { b.onclick = pcTrocar; });
 }
 function pcMarcarNav() {
   const h = location.hash || '#/c', hn = /^#\/c\/rel\//.test(h) ? '#/c/relatorios' : /^#\/c\/obra\//.test(h) ? '#/c' : h;
   $$('.pc-nav a').forEach(a => a.classList.toggle('on', a.dataset.h === '#/c' ? hn === '#/c' : hn.indexOf(a.dataset.h.replace(/s$/, '')) === 0));
+  // celular: a aba aberta fica visível no menu de baixo (que rola de lado quando tem muitas)
+  const on = $('.pc-nav a.on'); if (on && innerWidth < 1000) on.scrollIntoView({ block: 'nearest', inline: 'center' });
 }
 /* trocar de empreendimento sem voltar ao início: fica na mesma aba se o outro também tiver */
 function pcTrocar() {
