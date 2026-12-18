@@ -1955,3 +1955,19 @@ label.chk{display:flex;gap:8px;align-items:center;font-weight:500;color:var(--tx
   .tp-hero-n{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;width:100%}.tp-hero-n div{min-width:0;padding:7px 9px;border-radius:11px}.tp-hero-n b{font-size:1.1rem}.tp-hero-n small{font-size:.66rem;line-height:1.15}
   .tp .emp-ac,.tp-emp .emp-ac{display:grid;grid-template-columns:1fr 1fr}.tp .emp-a,.tp-emp .emp-a{justify-content:flex-start;padding:10px;font-size:.84rem}
   .tp-prog{width:100%}.tp-salvar{margin:0 -4px}}
+/* portal: enviar arquivos para a Size */
+.pc-env .grid{margin-bottom:10px}
+.pc-env-esc{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 6px}.pc-env-esc .btn{cursor:pointer}
+.pc-env-lista{margin:10px 0;border:1px solid #E6EAF0;border-radius:12px;max-height:340px;overflow:auto}
+.pc-env-arq{display:flex;align-items:center;gap:8px;padding:8px 10px;border-top:1px solid #F0F2F5;font-size:.86rem}.pc-env-arq:first-child{border-top:0}
+.pc-env-arq>span{flex:1;min-width:0;display:grid;grid-template-columns:auto 1fr;column-gap:8px;align-items:center}
+.pc-env-arq>span .ic{width:18px;height:18px;color:var(--pc);grid-row:span 2}.pc-env-arq b{overflow-wrap:anywhere;font-weight:600}.pc-env-arq span small{color:var(--mute);font-size:.74rem}
+.pc-env-arq>small{color:var(--mute);font-size:.76rem;white-space:nowrap}
+.pc-env-arq.erro>small{color:#B42318}.pc-env-arq.ok>small{color:#067647;font-weight:600}.pc-env-arq.indo>small{color:var(--pc)}
+.pc-env-x{border:0;background:none;cursor:pointer;padding:2px;color:var(--mute)}.pc-env-x .ic{width:16px;height:16px}
+.pc-env .btn.full{margin-top:10px}
+/* Size: arquivos enviados pelo cliente */
+.cl-env{display:flex;align-items:center;gap:10px;justify-content:space-between;border-top:1px solid #F0F2F5;padding:9px 0}.cl-env.novo{background:#FFFBEB;margin:0 -10px;padding:9px 10px;border-radius:10px;border-top:0;margin-top:6px}
+.cl-env .acoes{flex:none;display:flex;gap:6px;flex-wrap:nowrap}.cl-env>span:first-child{min-width:0}.cl-env b{overflow-wrap:anywhere}.cl-env .pc-chip{margin-left:4px;font-size:.7rem}.cl-env small{color:var(--mute)}
+.cl-env-conf{margin-top:10px}.cl-env-conf summary{cursor:pointer;font-weight:600;color:var(--mute);font-size:.88rem}
+@media (max-width:600px){.cl-env{flex-direction:column;align-items:stretch}.cl-env .acoes{justify-content:flex-end}}

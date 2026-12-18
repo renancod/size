@@ -83,7 +83,8 @@ async function vCliente(id) {
       ${!c.ativo ? `<div class="aviso warn">O acesso deste cliente está <b>encerrado</b>: nenhum destes logins consegue entrar. <button type="button" class="btn peq" id="clReativar">Reativar acesso</button></div>` : ''}
       ${c.usuarios.map(u => `<div class="cl-u"><span><b>${esc(u.nome)}</b> ${u.ativo ? '' : '<span class="bp-flag">desativado</span>'}<br><small>${esc(u.login)}${u.email ? ' · ' + esc(u.email) : ' · <span class="atrasado">sem e-mail</span>'}${u.ultimo_acesso ? ' · último acesso ' + esc(u.ultimo_acesso) : ' · ainda não entrou'}${u.enviado_em ? ' · acesso enviado por e-mail em ' + esc(u.enviado_em) : ''}</small>
         <span class="cl-u-ve">${clVeResumo(c, u.portal).map(x => `<span class="pc-chip">${esc(x)}</span>`).join('')}</span></span>
-        <span class="acoes"><button type="button" class="btn sec peq" data-share="${esc(u.id)}" title="Mandar o link e o usuário">${ic('send')} Compartilhar</button><button type="button" class="btn sec peq" data-u="${esc(u.id)}">Editar</button></span></div>`).join('') || '<p class="mute">Nenhum acesso ainda. Crie um login para cada pessoa do cliente (dono, engenheiro, fiscal…) e escolha o que cada um vê.</p>'}</div>`}`);
+        <span class="acoes"><button type="button" class="btn sec peq" data-share="${esc(u.id)}" title="Mandar o link e o usuário">${ic('send')} Compartilhar</button><button type="button" class="btn sec peq" data-u="${esc(u.id)}">Editar</button></span></div>`).join('') || '<p class="mute">Nenhum acesso ainda. Crie um login para cada pessoa do cliente (dono, engenheiro, fiscal…) e escolha o que cada um vê.</p>'}</div>`}
+    ${novo ? '' : `<div class="card" id="clEnv"><h3>${ic('upload')} Arquivos enviados pelo cliente</h3><div class="carregando"><span class="spin"></span></div></div>`}`);
 
   // empreendimentos: obra, tipo (Gerenciamento / Execução / escolher os módulos) e a foto do cartão
   const emps = () => {
@@ -190,6 +191,62 @@ async function vCliente(id) {
   if ($('#clNovoU')) $('#clNovoU').onclick = () => clUsuario(c, null);
   $$('[data-u]').forEach(b => { b.onclick = () => clUsuario(c, c.usuarios.find(u => u.id === b.dataset.u)); });
   $$('[data-share]').forEach(b => { b.onclick = () => clCompartilhar(c, c.usuarios.find(u => u.id === b.dataset.share), ''); });
+  if (!novo) clEnvios(c);
+}
+
+/* ---------- arquivos que o cliente mandou pelo portal: a Size abre e confere (nome, tipo, validade, obra, cliente vê) ---------- */
+const clTam = b => b > 1048576 ? (b / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round((b || 0) / 1024)) + ' KB';
+async function clEnvios(c) {
+  const el = $('#clEnv');
+  if (!el) return;
+  const h = `<h3>${ic('upload')} Arquivos enviados pelo cliente`;
+  let d;
+  try { d = await api('env_listar', { cliente: c.id }); } catch (x) { el.innerHTML = h + `</h3><div class="aviso erro">${esc(x.message)}</div>`; return; }
+  const pend = d.envios.filter(e => e.status === 'recebido'), conf = d.envios.filter(e => e.status !== 'recebido');
+  const lin = e => `<div class="cl-env ${e.status === 'recebido' ? 'novo' : ''}"><span><b>${esc(e.status === 'recebido' ? e.nome_original : e.nome_final)}</b>
+      ${e.status === 'recebido' ? '' : `<span class="pc-chip">${esc(e.tipo)}</span>${e.cliente_ve ? '<span class="pc-chip ok">cliente vê</span>' : ''}${e.validade ? `<span class="pc-chip">vence ${esc(e.validade.split('-').reverse().join('/'))}</span>` : ''}`}<br>
+      <small>${esc(String(e.enviado_em).slice(0, 10).split('-').reverse().join('/'))} · ${esc(e.enviado_por)} · “${esc(e.descricao)}” · ${e.obra_nome ? esc(e.obra_nome) : '<b>sem obra</b>'}${e.pasta ? ' · pasta ' + esc(e.pasta) : ''} · ${clTam(e.tamanho)}</small></span>
+    <span class="acoes"><button type="button" class="btn sec peq" data-evv="${esc(e.id)}">${ic('eye')} Abrir</button><button type="button" class="btn ${e.status === 'recebido' ? '' : 'sec'} peq" data-evc="${esc(e.id)}">${ic('check')} ${e.status === 'recebido' ? 'Conferir' : 'Editar'}</button></span></div>`;
+  el.innerHTML = h + ` ${pend.length ? `<span class="bp-flag">${pend.length} para conferir</span>` : ''}</h3>
+    <small class="mute">O cliente manda pelo portal (botão “Enviar arquivos”), com ou sem obra. Ao conferir, o arquivo ganha o nome certo no Drive e, com obra, entra em Contratos e documentos da obra.</small>
+    ${pend.length ? pend.map(lin).join('') : '<p class="mute">Nada esperando conferência.</p>'}
+    ${conf.length ? `<details class="cl-env-conf"><summary>Já conferidos (${conf.length})</summary>${conf.map(lin).join('')}</details>` : ''}`;
+  el.querySelectorAll('[data-evv]').forEach(b => { b.onclick = () => clEnvAbrir(b.dataset.evv); });
+  el.querySelectorAll('[data-evc]').forEach(b => { b.onclick = () => clEnvConferir(c, d, d.envios.find(e => e.id === b.dataset.evc)); });
+}
+async function clEnvAbrir(id) {
+  const w = window.open('', '_blank');
+  try {
+    const r = await api('env_arquivo', { id }), bin = atob(r.b64), u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([u8], { type: r.mime || 'application/octet-stream' }));
+    if (/^(application\/pdf|image\/)/.test(r.mime || '')) { if (w) w.location = url; else location.href = url; return; }
+    if (w) w.close();
+    const a = document.createElement('a'); a.href = url; a.download = r.nome; a.click();
+  } catch (x) { if (w) w.close(); toast(x.message, 1); }
+}
+function clEnvConferir(c, d, e) {
+  const base = e.nome_final || e.nome_original.replace(/\.[A-Za-z0-9]{1,5}$/, ''), quando = String(e.enviado_em).slice(0, 10).split('-').reverse().join('/') + String(e.enviado_em).slice(10);
+  modal('Conferir arquivo do cliente', `<div class="grid">
+      <div class="mute"><b>${esc(e.nome_original)}</b>${e.pasta ? ' · pasta ' + esc(e.pasta) : ''}<br>Enviado em ${esc(quando)} por ${esc(e.enviado_por)} · “${esc(e.descricao)}”</div>
+      <label>Nome do documento<input name="nome" required maxlength="140" value="${esc(base)}" placeholder="ex.: Licença de Instalação LI 123/2026"></label>
+      <div class="g2"><label>Tipo<select name="tipo">${d.tipos.map(t => `<option ${t === (e.tipo || 'Outro') ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        <label>Validade <small>(se tiver)</small><input name="validade" type="date" value="${esc(e.validade || '')}"></label></div>
+      <label>Obra<select name="obra"><option value="">— sem obra (fica na pasta do cliente) —</option>${d.obras.map(o => `<option value="${esc(o.id)}" ${o.id === e.obra_id ? 'selected' : ''}>${esc(o.nome)}</option>`).join('')}</select></label>
+      <label class="chk"><input type="checkbox" name="ve" ${e.cliente_ve ? 'checked' : ''}> O cliente vê na área Documentos do portal</label>
+      <small class="mute">Com obra: o arquivo é renomeado, vai para a pasta “Contratos do cliente” da obra e aparece em Orçamento da obra → Contratos e documentos.</small>
+      <button type="button" class="linkbtn perigo" id="evEx">Excluir este arquivo</button>
+    </div>`, {
+    ok: 'Salvar conferência',
+    onOk: async f => {
+      const r = await api('env_conferir', { id: e.id, nome: f.nome.value, tipo: f.tipo.value, validade: f.validade.value, obra: f.obra.value, cliente_ve: f.ve.checked });
+      toast(r.msg); clEnvios(c);
+    }
+  });
+  $('#evEx').onclick = async () => {
+    if (!confirm('Excluir este arquivo? Ele vai para a lixeira do Drive.')) return;
+    try { toast((await api('env_excluir', { id: e.id })).msg); fecharModal(); clEnvios(c); } catch (x) { toast(x.message, 1); }
+  };
 }
 
 /* resumo do que um login vê (chips na lista de acessos) */

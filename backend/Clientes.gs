@@ -74,6 +74,7 @@ function cliCtx_(q, ctx) {
   if (!c || (!sim_(c.ativo) && !ctx.admin)) throw new Error('O acesso deste cliente está desativado. Fale com a Size.');
   const mod = ROTAS[q.acao].cli;
   ctx.cli = c; ctx.perms = [];
+  if (mod === 'envio') return;   // enviar arquivos: todo cliente pode, com ou sem obra (a obra é conferida no envio)
   if (mod === 'orc') {   // orçamentos: valem com ou sem obra (o Início é de todos)
     if (q.acao !== 'cli_inicio' && !cliAcesso_(ctx.u).orcamentos) throw new Error('Os orçamentos não estão liberados para o seu acesso.');
     return;

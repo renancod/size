@@ -217,6 +217,18 @@ console.log(G.rodar('criarObraAvaResidence()'));
   console.log('Topografia: login topo / Obra#Teste26 (Tiago) · topo2 (Tânia) · admin gere');
 }
 
+// ---- portal do cliente com obra em andamento (login cliente / Cliente#2026x) e um envio de arquivos esperando a Size ----
+{
+  const cid = adm('cli_salvar', { cliente: { nome: 'Construtora Demo', empresa: 'Demo Incorporações', obra_id: obra, modelo: 'gestao', cor: '#1d6f5f', slug: 'construtora-demo' } }).id;
+  adm('cli_usuario_salvar', { cliente_id: cid, usuario: { nome: 'Carlos Cliente', login: 'cliente' }, senha: 'Cliente#2026x' });
+  const ct = call('trocarSenha', { token: call('login', { login: 'cliente', senha: 'Cliente#2026x' }).token, atual: 'Cliente#2026x', nova: 'Cliente#2026x' }).token;
+  const pdf = n => ({ nome: n, mime: 'application/pdf', b64: Buffer.from('%PDF-1.4 ' + n).toString('base64') });
+  call('cli_envio', { token: ct, obra, lote: 'demo1', descricao: 'licença ambiental renovada', arquivo: pdf('LI 123-2026.pdf') });
+  call('cli_envio', { token: ct, obra, lote: 'demo1', descricao: 'licença ambiental renovada', pasta: 'documentos_obra - Licenças', arquivo: pdf('condicionantes.pdf') });
+  call('cli_envio', { token: ct, obra: '', lote: 'demo2', descricao: 'matrícula do terreno novo', arquivo: pdf('matricula 45.210.pdf') });
+  console.log('Portal do cliente: login cliente / Cliente#2026x (Construtora Demo · admin confere em Portal do cliente → Construtora Demo)');
+}
+
 const local = u => u.replace(/^https?:\/\/[^/]+\/[^?]*/, 'http://localhost:5173/fornecedor.html');
 console.log('Portal (cotação PB-0002):', local(com('forn_link', { fornecedor: 'F003', numeros: [p2] }).url));
 console.log('Portal (compra PB-0005):', local(com('forn_link', { fornecedor: 'F001', numeros: [p5] }).url));

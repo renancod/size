@@ -97,13 +97,13 @@ test('lançamento do dia: mínimo 2 fotos, vários dias, croqui e arquivo usado 
 
 test('mudar a data: topógrafo precisa do motivo e quem abriu é avisado', () => {
   const t = preparar(), id = abrir(t);
-  assert.throws(() => t.t1.f('topo_data', { id, data: util(3) }), /porquê/);
+  assert.throws(() => t.t1.f('topo_data', { id, data: util(7) }), /porquê/);
   assert.throws(() => t.t1.f('topo_data', { id, data: dia(-2), motivo: 'chuva forte' }), /antes de hoje/);
-  assert.throws(() => t.t2.f('topo_data', { id, data: util(3), motivo: 'chuva forte' }), /outro topógrafo/);
-  const r = t.t1.f('topo_data', { id, data: util(3), motivo: 'Chuva forte, frente alagada' });
+  assert.throws(() => t.t2.f('topo_data', { id, data: util(7), motivo: 'chuva forte' }), /outro topógrafo/);
+  const r = t.t1.f('topo_data', { id, data: util(7), motivo: 'Chuva forte, frente alagada' });
   assert.match(r.msg, /Elisa Engenheira foi avisado/);
   const d = t.eng.f('topo_demanda', { id });
-  assert.equal(d.demanda.data, util(3));
+  assert.equal(d.demanda.data, util(7));
   assert.match(d.historico[0].det, /motivo: Chuva forte/);
   const av = t.eng.f('notificacoes').itens.find(i => i.etapa === 'topo_adiada');
   assert.match(av.texto, /Tiago Topógrafo mudou a data .* Chuva forte/);

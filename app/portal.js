@@ -117,7 +117,7 @@ function pcNav() {
   const C = pcCli(), E = pcEmp(), ob = !!E, orc = C.ve_orcamentos !== false && (!ob || C.orcamentos > 0), vs = pcVarios();
   const nav = [['#/c', 'Início', 'home', true], ['#/c/orcamentos', 'Orçamentos', 'file', orc], ['#/c/cronograma', 'Cronograma', 'cal', ob && pcTem('cronograma')], ['#/c/diario', 'Diário', 'camera', ob && pcTem('diario')],
     ['#/c/qualidade', 'Qualidade', 'shield', ob && pcTem('fvs')], ['#/c/financeiro', 'Financeiro', 'money', ob && pcTem('financeiro')], ['#/c/documentos', 'Documentos', 'book', ob && pcTem('documentos')],
-    ['#/c/relatorios', 'Relatórios', 'pdf', ob && (pcTem('cronograma') || pcTem('diario') || pcTem('financeiro'))], ['#/c/conta', 'Conta', 'user', true]].filter(x => x[3]);
+    ['#/c/relatorios', 'Relatórios', 'pdf', ob && (pcTem('cronograma') || pcTem('diario') || pcTem('financeiro'))], ['#/c/enviar', 'Enviar', 'upload', true], ['#/c/conta', 'Conta', 'user', true]].filter(x => x[3]);
   const n = $('.pc-nav');
   if (!n) return;
   $('.pc-shell').classList.toggle('muitos', nav.length > 5);
@@ -153,7 +153,7 @@ async function portalRotear() {
   fecharModal();
   const R = [[/^#\/c$/, pcInicio], [/^#\/c\/obra\/([\w-]+)$/, pcObra], [/^#\/c\/relatorios$/, pcRels], [/^#\/c\/rel\/andamento\/(\d{4}-\d{2}-\d{2})\/(\d{4}-\d{2}-\d{2})$/, pcRelAnd],
     [/^#\/c\/rel\/rdo\/(\d{4}-\d{2}-\d{2})$/, pcRelRdo], [/^#\/c\/rel\/financeiro$/, pcRelFin], [/^#\/c\/orcamentos$/, pcOrcs], [/^#\/c\/orcamento\/([\w-]+)$/, pcOrc], [/^#\/c\/cronograma$/, pcCrono], [/^#\/c\/diario$/, pcDiarios], [/^#\/c\/diario\/(\d{4}-\d{2}-\d{2})$/, pcDiario],
-    [/^#\/c\/qualidade$/, pcFvs], [/^#\/c\/financeiro$/, pcFin], [/^#\/c\/documentos$/, pcDocs], [/^#\/c\/conta$/, pcConta]];
+    [/^#\/c\/qualidade$/, pcFvs], [/^#\/c\/financeiro$/, pcFin], [/^#\/c\/documentos$/, pcDocs], [/^#\/c\/enviar$/, pcEnviar], [/^#\/c\/conta$/, pcConta]];
   const r = R.find(([re]) => re.test(h));
   if (!r) { location.hash = '#/c'; return; }
   carregandoView();
@@ -448,6 +448,99 @@ async function pcDocs() {
   view(`<section class="pc-card"><div class="pc-k">Contratos e aditivos</div>${ct.map(lin).join('') || '<div class="mute">Nenhum contrato disponível ainda.</div>'}</section>
     ${ou.length ? `<section class="pc-card"><div class="pc-k">Outros documentos</div>${ou.map(lin).join('')}</section>` : ''}`);
   $$('[data-doc]').forEach(b => { b.onclick = () => pcPdf('cli_doc_arquivo', b.dataset.doc); });
+}
+/* ---------- enviar arquivos para a Size: com obra ou sem obra; ZIP é aberto aqui e cada arquivo sobe separado ---------- */
+const PC_ZIP = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+const PC_LIXO = /(^|\/)(__MACOSX|\.DS_Store|Thumbs\.db|desktop\.ini|\._[^/]*)(\/|$)/i;
+const PC_MIME = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', heic: 'image/heic', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', dwg: 'application/acad', dxf: 'application/dxf', kmz: 'application/vnd.google-earth.kmz', txt: 'text/plain', csv: 'text/csv' };
+const pcMime = n => PC_MIME[(String(n).match(/\.([a-z0-9]+)$/i) || [])[1]?.toLowerCase()] || 'application/octet-stream';
+const pcTam = b => b > 1048576 ? (b / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+const PC_ENV = { fila: [] };
+function pcCarregaZip() {
+  if (window.JSZip) return Promise.resolve();
+  return new Promise((ok, no) => { const s = document.createElement('script'); s.src = PC_ZIP; s.onload = ok; s.onerror = () => no(new Error('Não consegui abrir o ZIP. Confira a internet e tente de novo.')); document.head.appendChild(s); });
+}
+/* entrada: arquivos soltos, de uma pasta (webkitRelativePath) ou de dentro de um ZIP → itens { nome, pasta, tam, ler() } */
+async function pcEnvAdicionar(files) {
+  const novos = [];
+  for (const f of files) {
+    const rel = f.webkitRelativePath || '';
+    if (PC_LIXO.test(rel || f.name)) continue;
+    if (/\.zip$/i.test(f.name)) {
+      try {
+        await pcCarregaZip();
+        const z = await JSZip.loadAsync(f), zn = f.name.replace(/\.zip$/i, '');
+        Object.values(z.files).filter(e => !e.dir && !PC_LIXO.test(e.name)).forEach(e => {
+          const partes = e.name.split('/'), nome = partes.pop();
+          novos.push({ nome, pasta: [zn].concat(partes).join(' - '), tam: e._data && e._data.uncompressedSize || 0, de: f.name, ler: async () => e.async('base64') });
+        });
+      } catch (x) { toast('"' + f.name + '": ' + (x.message || 'ZIP com problema.'), 1); }
+      continue;
+    }
+    const partes = rel ? rel.split('/') : [];
+    if (partes.length) partes.pop();
+    novos.push({ nome: f.name, pasta: partes.join(' - '), tam: f.size, ler: () => paraB64(f) });
+  }
+  PC_ENV.fila = PC_ENV.fila.concat(novos);
+  pcEnvFila();
+}
+function pcEnvFila() {
+  const L = PC_ENV.fila, el = $('#pcEnvFila');
+  if (!el) return;
+  const ok = L.filter(a => a.tam <= 10e6), grandes = L.length - ok.length;
+  el.innerHTML = L.length ? `<div class="pc-env-lista">${L.map((a, i) => `<div class="pc-env-arq ${a.tam > 10e6 ? 'erro' : ''} ${a.st || ''}">
+      <span>${ic('file')}<b>${esc(a.nome)}</b>${a.pasta ? `<small>${esc(a.pasta)}</small>` : ''}</span>
+      <small>${a.tam > 10e6 ? 'passa de 10 MB · não vai' : a.st === 'ok' ? 'enviado' : a.st === 'erro' ? esc(a.msg || 'falhou') : a.st === 'indo' ? 'enviando…' : pcTam(a.tam)}</small>
+      ${a.st ? '' : `<button type="button" class="pc-env-x" data-tira="${i}" title="Tirar da lista">${ic('x')}</button>`}</div>`).join('')}</div>
+    ${grandes ? `<div class="aviso warn">${grandes} arquivo${grandes > 1 ? 's passam' : ' passa'} de 10 MB e não ${grandes > 1 ? 'vão' : 'vai'}. Divida ou mande por outro meio.</div>` : ''}` : '';
+  const b = $('#pcEnvOk');
+  b.disabled = !ok.filter(a => a.st !== 'ok').length || PC_ENV.indo;
+  b.innerHTML = `${ic('upload')} ${PC_ENV.indo ? 'Enviando…' : 'Enviar ' + (ok.filter(a => a.st !== 'ok').length || '') + ' arquivo' + (ok.filter(a => a.st !== 'ok').length > 1 ? 's' : '')}`;
+  $$('[data-tira]').forEach(x => { x.onclick = () => { PC_ENV.fila.splice(+x.dataset.tira, 1); pcEnvFila(); }; });
+}
+async function pcEnviar() {
+  pcTit('Enviar arquivos');
+  PC_ENV.fila = []; PC_ENV.indo = false;
+  const d = await api('cli_envios'), toque = matchMedia('(pointer:coarse)').matches, E = pcEmp();
+  const st = e => e.status === 'conferido' ? `<span class="pc-chip ok">Recebido pela Size</span>` : `<span class="pc-chip warn">Aguardando a Size</span>`;
+  view(`<section class="pc-card pc-env">
+      <div class="pc-k">${ic('upload')} Enviar arquivos para a Size</div>
+      <p class="mute" style="margin:0 0 10px">Projetos, licenças, ARTs, contratos, fotos… A Size recebe o aviso e organiza na pasta da obra.</p>
+      <div class="grid">
+        ${d.obras.length ? `<label>Sobre qual obra?<select id="pcEnvObra">${d.obras.map(o => `<option value="${esc(o.id)}" ${E && E.id === o.id ? 'selected' : ''}>${esc(o.nome)}</option>`).join('')}<option value="">Sem obra / outro assunto</option></select></label>` : '<input type="hidden" id="pcEnvObra" value="">'}
+        <label>Do que se trata?<input id="pcEnvDesc" maxlength="200" placeholder="ex.: licença ambiental renovada, projeto elétrico rev. 2"></label>
+      </div>
+      <div class="pc-env-esc">
+        <label class="btn sec">${ic('file')} Escolher arquivos<input type="file" id="pcEnvArq" multiple hidden></label>
+        ${toque ? '' : `<label class="btn sec">${ic('layers')} Escolher pasta<input type="file" id="pcEnvPasta" webkitdirectory multiple hidden></label>`}
+      </div>
+      <small class="mute">Pode mandar vários de uma vez, inclusive <b>.zip</b> (é aberto aqui e cada arquivo vai separado). Até 10 MB por arquivo.</small>
+      <div id="pcEnvFila"></div>
+      <button type="button" class="btn full" id="pcEnvOk" disabled>${ic('upload')} Enviar</button>
+    </section>
+    <section class="pc-card"><div class="pc-k">Enviados por você</div>
+      ${d.envios.length ? d.envios.map(e => `<div class="pc-lin"><span><b>${esc(e.status === 'conferido' && e.nome_final ? e.nome_final : e.nome_original)}</b><br>
+        <small>${pcData(String(e.enviado_em).slice(0, 10))} · ${esc(e.descricao)}${e.obra_nome ? ' · ' + esc(e.obra_nome) : ' · sem obra'}${e.pasta ? ' · ' + esc(e.pasta) : ''}</small></span>${st(e)}</div>`).join('') : '<div class="mute">Nada enviado ainda.</div>'}
+    </section>`);
+  const pega = inp => { if (!inp) return; inp.onchange = async () => { const L = [...inp.files]; inp.value = ''; await pcEnvAdicionar(L); }; };
+  pega($('#pcEnvArq')); pega($('#pcEnvPasta'));
+  pcEnvFila();
+  $('#pcEnvOk').onclick = async () => {
+    const desc = $('#pcEnvDesc').value.trim(), obra = $('#pcEnvObra').value;
+    if (desc.length < 3) { $('#pcEnvDesc').focus(); return toast('Diga do que se trata.', 1); }
+    const lote = 'L' + Date.now().toString(36), L = PC_ENV.fila.filter(a => a.tam <= 10e6 && a.st !== 'ok');
+    PC_ENV.indo = true; let ok = 0;
+    for (const a of L) {
+      a.st = 'indo'; pcEnvFila();
+      try { await api('cli_envio', { obra, lote, descricao: desc, pasta: a.pasta, arquivo: { nome: a.nome, mime: pcMime(a.nome), b64: await a.ler() } }); a.st = 'ok'; ok++; }
+      catch (x) { a.st = 'erro'; a.msg = x.message; }
+      pcEnvFila();
+    }
+    PC_ENV.indo = false; pcEnvFila();
+    if (ok) { toast(ok + ' arquivo' + (ok > 1 ? 's enviados' : ' enviado') + '. A Size já foi avisada.'); if (ok === L.length) setTimeout(() => { if (location.hash === '#/c/enviar') pcEnviar(); }, 1200); }
+    else toast('Nenhum arquivo foi enviado. Veja a lista.', 1);
+  };
 }
 function pcConta() {
   pcTit('Minha conta');

@@ -436,3 +436,45 @@ test('anexos do orçamento: a Size sobe, escolhe se o cliente vê, liga a item; 
   const r1 = adm('prop_copiar', { id }).id;
   assert.equal(adm('prop_detalhe', { id: r1 }).anexos.length, 1);
 });
+
+test('cliente envia arquivos (com obra ou sem obra), a Size recebe o aviso, confere e o documento vai para a obra', () => {
+  const t = preparar();
+  const PDF = (nome) => ({ nome, mime: 'application/pdf', b64: Buffer.from('%PDF-1.4 ' + nome).toString('base64') });
+  // com obra: 2 arquivos do mesmo envio (um veio de dentro de uma pasta do ZIP)
+  t.cliente('cli_envio', { obra: t.obra, lote: 'L1', descricao: 'licença ambiental renovada', arquivo: PDF('LI-123.pdf') });
+  t.cliente('cli_envio', { obra: t.obra, lote: 'L1', descricao: 'licença ambiental renovada', pasta: 'Licenças', arquivo: PDF('anexo.pdf') });
+  // sem obra
+  t.cliente('cli_envio', { obra: '', lote: 'L2', descricao: 'projeto de outro terreno', arquivo: PDF('projeto.pdf') });
+  assert.match(t.bruto('cli_envio', { obra: 'OBRA-QUE-NAO-E-DELE', descricao: 'teste', arquivo: PDF('x.pdf') }).erro, /não está liberada/);
+  assert.match(t.bruto('cli_envio', { obra: t.obra, descricao: 'x', arquivo: PDF('x.pdf') }).erro, /do que se trata/);
+  const meus = t.cliente('cli_envios');
+  assert.equal(meus.envios.length, 3);
+  assert.ok(meus.envios.every(e => e.status === 'recebido'));
+  assert.equal(meus.obras.length, 1);
+  // nome no Drive leva a data do envio e a pasta de origem
+  const nomes = Object.values(t.G._arquivos).map(a => a.nome);
+  assert.ok(nomes.some(n => /^\d{4}-\d{2}-\d{2} - Licenças - anexo\.pdf$/.test(n)));
+  // aviso no sino do administrador: um por envio (lote)
+  const av = t.adm('notificacoes').itens.filter(i => i.etapa === 'cli_envio');
+  assert.equal(av.length, 2);
+  assert.ok(av.some(a => /2 arquivos/.test(a.texto) && /obra/.test(a.texto)));
+  // cliente não alcança as rotas da Size
+  assert.match(t.bruto('env_listar', { cliente: t.cli }).erro, /não está disponível|Apenas administradores/);
+  // a Size confere: nome, tipo, validade e cliente vê → vai para Contratos e documentos da obra
+  const L = t.adm('env_listar', { cliente: t.cli });
+  const e1 = L.envios.find(e => e.nome_original === 'LI-123.pdf');
+  assert.ok(t.adm('env_arquivo', { id: e1.id }).b64);
+  assert.match(t.adm('env_conferir', { id: e1.id, nome: 'Licença de Instalação LI 123/2026', tipo: 'Licença', validade: '2027-12-31', cliente_ve: true }).msg, /documentos da obra/);
+  const docs = t.cliente('cli_documentos', { obra: t.obra }).documentos;
+  assert.ok(docs.some(d => /LI 123/.test(d.numero)));
+  // o sem obra é ligado a uma obra na conferência
+  const e3 = L.envios.find(e => e.nome_original === 'projeto.pdf');
+  t.adm('env_conferir', { id: e3.id, nome: 'Projeto terreno vizinho', tipo: 'Projeto', obra: t.obra, cliente_ve: false });
+  const depois = t.cliente('cli_envios').envios;
+  assert.equal(depois.filter(e => e.status === 'conferido').length, 2);
+  assert.equal(t.adm('notificacoes').itens.filter(i => i.etapa === 'cli_envio').length, 1);   // sobrou o anexo.pdf
+  // excluir
+  const e2 = L.envios.find(e => e.nome_original === 'anexo.pdf');
+  t.adm('env_excluir', { id: e2.id });
+  assert.equal(t.adm('env_listar', { cliente: t.cli }).envios.length, 2);
+});

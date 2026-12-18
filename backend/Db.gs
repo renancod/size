@@ -35,6 +35,9 @@ const SCHEMA_CENTRAL = {
   // considerações do cliente no orçamento (por item ou geral) e a resposta da Size
   PropostaComentarios: ['id', 'proposta', 'numero', 'item', 'item_desc', 'tipo', 'texto', 'autor_tipo', 'autor', 'em', 'status', 'resposta', 'respondido_por', 'respondido_em'],
   // anexos do orçamento (cotações de terceiros etc.): valem para todas as revisões do número; cliente_ve = aparece no portal
+  // arquivos que o cliente mandou pelo portal (com ou sem obra) e a marcação da Size (Envios.gs)
+  ClienteEnvios: ['id', 'cliente_id', 'obra_id', 'lote', 'arquivo_id', 'nome_original', 'pasta', 'descricao', 'mime', 'tamanho', 'enviado_em', 'enviado_por', 'status',
+    'nome_final', 'tipo', 'validade', 'cliente_ve', 'cc_id', 'conferido_em', 'conferido_por'],
   PropostaAnexos: ['id', 'numero', 'nome', 'descricao', 'arquivo_id', 'mime', 'tamanho', 'cliente_ve', 'item', 'criado_em', 'criado_por'],
   // tipo E = etapa (título) · I = item (composição da base ou preço direto); unit_* = custo unitário por categoria
   // sem_bdi / sem_gestao: item fora do BDI ou da gestão (ex. AVA: mobilização e canteiro sem BDI)
