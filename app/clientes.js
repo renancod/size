@@ -7,7 +7,7 @@ if (!IC.mail) IC.mail = 'M4 4h16v16H4zM4 6l8 7 8-7';
 const CL_CORES = ['#1D6F5F', '#2B4C7E', '#8A5A2B', '#5B3E8C', '#9C2F3E', '#2E3440', '#0F6E8C', '#6B7A1F'];
 /* segunda cor: faixas, topo do celular, botões de destaque. Escura, para o texto branco aparecer. Vazia = tom escuro da cor principal */
 const CL_CORES2 = ['#141414', '#1F2933', '#0E2A6B', '#3B2A14', '#123B33', '#4A1C24'];
-const clCor2Auto = h => { const n = parseInt(String(h || '#1D6F5F').slice(1), 16), k = v => Math.round(v * 0.38).toString(16).padStart(2, '0'); return '#' + k(n >> 16 & 255) + k(n >> 8 & 255) + k(n & 255); };
+const clCor2Auto = h => { const n = parseInt(String(h || '#1D6F5F').slice(1), 16), k = (v, b) => Math.round(b * 0.85 + v * 0.15).toString(16).padStart(2, '0'); return '#' + k(n >> 16 & 255, 17) + k(n >> 8 & 255, 20) + k(n & 255, 24); };
 const clSlug = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
 
 async function vClientes() {

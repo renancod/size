@@ -30,8 +30,8 @@ function pcClaro(hex, a) { const n = [1, 3, 5].map(i => parseInt(hex.slice(i, i 
 /* segunda cor (faixas, topo, destaques): a do cadastro ou um tom escuro da principal */
 function pcCor2(cor, cor2) {
   if (/^#[0-9a-f]{6}$/i.test(cor2 || '')) return cor2.toUpperCase();
-  const n = parseInt(pcCor(cor).slice(1), 16), k = v => Math.round(v * 0.38).toString(16).padStart(2, '0');
-  return ('#' + k(n >> 16 & 255) + k(n >> 8 & 255) + k(n & 255)).toUpperCase();
+  const n = parseInt(pcCor(cor).slice(1), 16), k = (v, b) => Math.round(b * 0.85 + v * 0.15).toString(16).padStart(2, '0');   // quase preto com um toque da cor principal
+  return ('#' + k(n >> 16 & 255, 17) + k(n >> 8 & 255, 20) + k(n & 255, 24)).toUpperCase();
 }
 function pcTema(cor, cor2) {
   const c = pcCor(cor), r = document.documentElement.style, c2 = pcCor2(cor, cor2);

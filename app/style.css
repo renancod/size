@@ -2028,7 +2028,7 @@ body.portal .pc-hero-anel{border-top:4px solid var(--pc)}
 body.portal .btn:not(.sec):not(.perigo){background:var(--pc);border-color:var(--pc)}
 body.portal .pc-k .ic{color:var(--pc)}
 @media (min-width:1000px){
-  body.portal .pc-marca{background:linear-gradient(135deg,var(--pc2),color-mix(in srgb,var(--pc2) 70%,var(--pc)));border:0;border-radius:14px;padding:12px;margin-bottom:12px}
+  body.portal .pc-marca{background:var(--pc2);border:0;border-bottom:3px solid var(--pc);border-radius:14px;padding:12px;margin-bottom:12px}
   body.portal .pc-marca b{color:#fff}body.portal .pc-marca small{color:rgba(255,255,255,.75)}
   body.portal .pc-nav a.on{background:var(--pc-l);color:var(--pc2);box-shadow:inset 3px 0 0 var(--pc)}
   body.portal .pc-nav a.on .ic{color:var(--pc)}
@@ -2036,7 +2036,7 @@ body.portal .pc-k .ic{color:var(--pc)}
 
 /* ===== portal: compras ===== */
 .pc-sec{font-size:1rem;margin:8px 0 -2px;display:flex;gap:8px;align-items:center;color:var(--pc2)}.pc-sec small{font-weight:400;color:var(--mute);font-size:.8rem}.pc-sec .ic{color:var(--pc)}
-.pc-cp-alerta{display:flex;gap:12px;align-items:center;border:0;background:linear-gradient(120deg,var(--pc2),color-mix(in srgb,var(--pc2) 55%,var(--pc)));color:#fff}
+.pc-cp-alerta{display:flex;gap:12px;align-items:center;border:0;background:var(--pc2);border-left:4px solid var(--pc);color:#fff}
 .pc-cp-alerta>.ic:first-child{width:28px;height:28px;flex:none;color:#fff;opacity:.95}.pc-cp-alerta span{display:grid;flex:1;min-width:0}.pc-cp-alerta small{color:rgba(255,255,255,.8)}
 .pc-cp-topo{border-radius:18px;padding:18px;color:#fff;background:linear-gradient(120deg,var(--pc2) 0%,var(--pc2) 35%,var(--pc) 100%);display:grid;gap:14px}
 .pc-cp-topo small{color:rgba(255,255,255,.8);font-size:.74rem;text-transform:uppercase;letter-spacing:.05em}

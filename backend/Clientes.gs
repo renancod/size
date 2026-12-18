@@ -17,8 +17,8 @@ const CLI_COR_PADRAO_ = '#1D6F5F';
 function cliCor2_(c) {
   if (/^#[0-9a-f]{6}$/i.test(String(c.cor2 || ''))) return String(c.cor2).toUpperCase();
   const h = /^#[0-9a-f]{6}$/i.test(String(c.cor || '')) ? String(c.cor) : CLI_COR_PADRAO_, n = parseInt(h.slice(1), 16);
-  const k = v => Math.round(v * 0.38).toString(16).padStart(2, '0');
-  return ('#' + k(n >> 16 & 255) + k(n >> 8 & 255) + k(n & 255)).toUpperCase();
+  const k = (v, b) => Math.round(b * 0.85 + v * 0.15).toString(16).padStart(2, '0');   // quase preto com um toque da cor principal
+  return ('#' + k(n >> 16 & 255, 17) + k(n >> 8 & 255, 20) + k(n & 255, 24)).toUpperCase();
 }
 
 const CLI_TIPOS_ = { gestao: 'Gerenciamento', global: 'Execução', personalizado: 'Personalizado' };
