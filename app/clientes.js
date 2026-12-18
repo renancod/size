@@ -47,7 +47,8 @@ async function vCliente(id) {
   const A = CL.d && CL.d.clientes ? CL.d : (CL.d = await api('cli_admin'));
   const novo = id === 'novo', c = novo ? { nome: '', empresa: '', empreendimentos: [], cor: CL_CORES[0], slug: '', ativo: true, usuarios: [] } : A.clientes.find(x => String(x.id) === String(id));
   if (!c) { toast('Cliente não encontrado.', 1); location.hash = '#/admin/clientes'; return; }
-  CL.img = null; CL.fundo = null;
+  // logo e fundo escolhidos e ainda não publicados continuam guardados se a página recarregar (Salvar, foto do empreendimento…)
+  if (CL.de !== id) { CL.img = null; CL.ico = null; CL.fundo = null; CL.de = id; }
   titulo(novo ? 'Novo cliente' : c.nome);
   const E = { cor: c.cor, ativo: novo ? true : !!c.ativo, semFundo: false, emps: c.empreendimentos.map(e => ({ obra: e.obra, modelo: e.modelo, modulos: e.modulos.slice(), foto: e.foto, salvo: true })) };
   view(`<a class="linkbtn" href="#/admin/clientes">${ic('back')} Clientes</a>
@@ -67,12 +68,14 @@ async function vCliente(id) {
       <div id="clEmps" class="cl-emps"></div>
       <label>Cor do app</label>
       <div class="cl-sw" id="clSw">${CL_CORES.map(x => `<button type="button" data-cor="${x}" style="background:${x}" aria-label="Cor ${x}"></button>`).join('')}<input type="color" id="clCor" value="${esc(c.cor)}" aria-label="Outra cor"></div>
-      <div class="g2"><label>Logo da empresa do cliente <small>(topo do app, login e ícone no celular; PNG com fundo transparente fica melhor)</small><input type="file" id="clImg" accept="image/*"></label>
-      <label>Fundo do login <small>(opcional; foto deitada, 1920 × 1080 ou maior)</small><input type="file" id="clFundo" accept="image/*"></label></div>
+      <div class="g2"><label>Logo da empresa do cliente <small>(topo do app e login; pode ser comprida; PNG com fundo transparente fica melhor)</small><input type="file" id="clImg" accept="image/*"></label>
+      <label>Ícone do app no celular <small>(opcional; imagem quadrada, 512 × 512 ou maior; sem ele o ícone é o meio da logo)</small><input type="file" id="clIco" accept="image/*"></label></div>
+      <div class="g2"><label>Fundo do login <small>(opcional; foto deitada, 1920 × 1080 ou maior)</small><input type="file" id="clFundo" accept="image/*"></label></div>
       <div id="clFundoAv"></div>
       ${c.capa ? `<label class="chk"><input type="checkbox" id="clSemFundo"> Tirar o fundo do login publicado (fica só a cor)</label>` : ''}
       <div class="cl-prev"><canvas id="clIcone" width="192" height="192"></canvas><div class="cl-top" id="clTopo"><div><b id="clTn">${esc(c.nome || 'Nome do cliente')}</b><small>assim fica o topo do app do cliente</small></div></div></div>
       ${c.logo || c.url ? `<small class="mute">${c.logo ? 'Logo publicada. ' : ''}Escolha uma imagem só se quiser trocar; publicar sem imagem nova mantém as que estão no ar.</small>` : ''}
+      <div id="clPend"></div>
       <div class="acoes"><button class="btn">${ic('check')} Salvar</button>${novo ? '' : `<button type="button" class="btn sec" id="clPub">${ic('download')} Publicar endereço</button>
         <button type="button" class="btn ${c.ativo ? 'perigo' : 'sec'}" id="clAtivo">${c.ativo ? 'Encerrar acesso' : 'Reativar acesso'}</button>`}</div>
       ${!novo && !c.ativo ? '<div class="aviso warn">Acesso encerrado: ninguém deste cliente consegue entrar. Os orçamentos e o histórico continuam guardados.</div>' : ''}
@@ -132,13 +135,24 @@ async function vCliente(id) {
   $('#clImg').onchange = async e => {
     const arq = e.target.files[0];
     if (!arq) return;
-    try { CL.img = await clCarregar(arq); E.cor = clCorDaImagem(CL.img); pinta(); toast('Cor sugerida pela logo. Troque se quiser.'); } catch (x) { toast(x.message, 1); }
+    try { CL.img = await clCarregar(arq); E.cor = clCorDaImagem(CL.img); pinta(); pend(); toast('Cor sugerida pela logo. Troque se quiser.'); } catch (x) { toast(x.message, 1); }
+  };
+  // imagem escolhida que ainda não foi para o ar: só vale depois de "Publicar endereço"
+  const pend = () => {
+    const q = [CL.img && 'a logo nova', CL.ico && 'o ícone novo', CL.fundo && 'o fundo do login novo'].filter(Boolean);
+    $('#clPend').innerHTML = q.length && !novo ? `<div class="aviso warn">Você escolheu ${q.join(' e ')}: toque em <b>Publicar endereço</b> para valer no portal e no ícone do app.</div>` : '';
+  };
+  pend();
+  $('#clIco').onchange = async e => {
+    const arq = e.target.files[0];
+    if (!arq) return;
+    try { CL.ico = await clCarregar(arq); pinta(); pend(); } catch (x) { toast(x.message, 1); }
   };
   $('#clFundo').onchange = async e => {
     const arq = e.target.files[0];
     if (!arq) return;
     try {
-      CL.fundo = await clCarregar(arq);
+      CL.fundo = await clCarregar(arq); pend();
       $('#clFundoAv').innerHTML = CL.fundo.naturalWidth < 1280 ? `<div class="aviso warn">Esta imagem tem só ${CL.fundo.naturalWidth} × ${CL.fundo.naturalHeight} px: no computador o fundo vai ficar borrado. Use uma de pelo menos 1280 px de largura (ideal 1920 × 1080).</div>` : '';
     } catch (x) { toast(x.message, 1); }
   };
@@ -156,7 +170,7 @@ async function vCliente(id) {
     try { const r = await salvar(); toast(r.msg); if (novo) location.hash = '#/admin/cliente/' + enc(r.id); else vCliente(c.id); } catch (x) { toast(x.message, 1); }
   };
   if ($('#clPub')) $('#clPub').onclick = async () => {
-    if (!CL.img && !c.url) return toast('Escolha a logo da empresa do cliente: ela vira o ícone do app.', 1);
+    if (!CL.img && !CL.ico && !c.url) return toast('Escolha a logo da empresa do cliente: ela vira o ícone do app.', 1);
     const b = $('#clPub'), passo = t => { b.textContent = t; };
     b.disabled = true;
     // janela com o andamento: a ida ao GitHub leva uns 15 s e o site entra no ar 1–2 min depois
@@ -168,7 +182,8 @@ async function vCliente(id) {
       const cor = pcCor(E.cor), cv = n => { const k = document.createElement('canvas'); k.width = k.height = n; return k; };
       const png = (n, redondo) => { const k = cv(n); clDesenhar(k, n, cor, redondo); return k.toDataURL('image/png'); };
       // logo nova: ícones + logo.png; sem logo nova, os ícones publicados continuam (o nome e a cor são atualizados)
-      const imagens = CL.img ? { 'icon-192.png': png(192, true), 'icon-512.png': png(512, true), 'icon-maskable-512.png': png(512, false), 'icon-180.png': png(180, false), 'logo.png': clReduzir(CL.img, 512, 'image/png') } : {};
+      const imagens = CL.img || CL.ico ? { 'icon-192.png': png(192, true), 'icon-512.png': png(512, true), 'icon-maskable-512.png': png(512, false), 'icon-180.png': png(180, false) } : {};
+      if (CL.img) imagens['logo.png'] = clReduzir(CL.img, 512, 'image/png');
       if (CL.fundo) imagens['capa.jpg'] = clReduzir(CL.fundo, 1920, 'image/jpeg');
       msg('Enviando para o GitHub (uns 15 segundos)…');
       const r = await api('cli_publicar', { id: c.id, imagens, sem_capa: E.semFundo && !CL.fundo });
@@ -179,6 +194,7 @@ async function vCliente(id) {
         if (!$('#clPasso')) break;   // fechou a janela: segue sem esperar
         try { const x = await fetch(r.url + 'cliente.js?v=' + Date.now(), { cache: 'no-store' }); noAr = x.ok && (await x.text()).includes(f.nome.value.trim()); } catch (e) { /* tenta de novo */ }
       }
+      CL.img = null; CL.ico = null; CL.fundo = null;
       fecharModal(); toast(noAr ? 'Endereço no ar: ' + r.url : 'Publicado. Se ainda não abrir, aguarde mais um minuto.'); vCliente(c.id);
     } catch (x) { fecharModal(); toast(x.message, 1); b.disabled = false; b.textContent = 'Publicar endereço'; }
   };
@@ -376,7 +392,7 @@ function clDesenhar(k, n, cor, redondo) {
   g.save();
   if (redondo) { const r = n * 0.22; g.beginPath(); g.moveTo(r, 0); g.arcTo(n, 0, n, n, r); g.arcTo(n, n, 0, n, r); g.arcTo(0, n, 0, 0, r); g.arcTo(0, 0, n, 0, r); g.closePath(); g.clip(); }
   g.fillStyle = cor; g.fillRect(0, 0, n, n);
-  const im = CL.img;
+  const im = CL.ico || CL.img;   // ícone próprio (quadrado) ou o meio da logo
   if (im) { const s = Math.min(im.naturalWidth, im.naturalHeight); g.drawImage(im, (im.naturalWidth - s) / 2, (im.naturalHeight - s) / 2, s, s, 0, 0, n, n); }
   else { g.fillStyle = 'rgba(255,255,255,.9)'; g.font = `700 ${Math.round(n * 0.42)}px system-ui,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText((($('#clTn') || {}).textContent || '?').trim().charAt(0).toUpperCase(), n / 2, n / 2 + n * 0.02); }
   g.restore();
