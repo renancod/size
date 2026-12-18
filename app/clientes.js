@@ -192,9 +192,9 @@ async function vCliente(id) {
       await salvar();
       msg('Preparando os ícones…');
       const cor = pcCor(E.cor), cv = n => { const k = document.createElement('canvas'); k.width = k.height = n; return k; };
-      const png = (n, redondo) => { const k = cv(n); clDesenhar(k, n, cor, redondo); return k.toDataURL('image/png'); };
+      const png = (n, redondo, zona) => { const k = cv(n); clDesenhar(k, n, cor, redondo, zona); return k.toDataURL('image/png'); };
       // logo nova: ícones + logo.png; sem logo nova, os ícones publicados continuam (o nome e a cor são atualizados)
-      const imagens = CL.img || CL.ico ? { 'icon-192.png': png(192, true), 'icon-512.png': png(512, true), 'icon-maskable-512.png': png(512, false), 'icon-180.png': png(180, false) } : {};
+      const imagens = CL.img || CL.ico ? { 'icon-192.png': png(192, true), 'icon-512.png': png(512, true), 'icon-maskable-512.png': png(512, false, 0.62), 'icon-180.png': png(180, false) } : {};
       if (CL.img) imagens['logo.png'] = clReduzir(CL.img, 512, 'image/png');
       if (CL.fundo) imagens['capa.jpg'] = clReduzir(CL.fundo, 1920, 'image/jpeg');
       msg('Enviando para o GitHub (uns 15 segundos)…');
@@ -398,14 +398,27 @@ function clCarregar(arq) {
   });
 }
 /* desenha o ícone: fundo na cor do cliente, imagem cobrindo o quadrado (recorte central); "redondo" = cantos arredondados transparentes */
-function clDesenhar(k, n, cor, redondo) {
+/* fundo do ícone: a cor dos cantos da logo quando ela tem fundo próprio; senão a cor do cliente */
+function clFundoIcone(im, cor) {
+  try {
+    const k = document.createElement('canvas'), n = 64; k.width = k.height = n;
+    const g = k.getContext('2d'), s = Math.min(im.naturalWidth, im.naturalHeight);
+    g.drawImage(im, (im.naturalWidth - s) / 2, (im.naturalHeight - s) / 2, s, s, 0, 0, n, n);
+    const px = [[2, 2], [n - 3, 2], [2, n - 3], [n - 3, n - 3]].map(([x, y]) => g.getImageData(x, y, 1, 1).data);
+    if (px.some(c => c[3] < 230)) return cor;
+    const m = i => Math.round(px.reduce((t, c) => t + c[i], 0) / 4);
+    return 'rgb(' + m(0) + ',' + m(1) + ',' + m(2) + ')';
+  } catch (e) { return cor; }
+}
+/* zona: fração do lado ocupada pela logo. Android (maskable) corta em círculo: a logo fica dentro do círculo seguro (~62%) */
+function clDesenhar(k, n, cor, redondo, zona) {
   const g = k.getContext('2d');
   g.clearRect(0, 0, n, n);
   g.save();
   if (redondo) { const r = n * 0.22; g.beginPath(); g.moveTo(r, 0); g.arcTo(n, 0, n, n, r); g.arcTo(n, n, 0, n, r); g.arcTo(0, n, 0, 0, r); g.arcTo(0, 0, n, 0, r); g.closePath(); g.clip(); }
-  g.fillStyle = cor; g.fillRect(0, 0, n, n);
   const im = CL.ico || CL.img;   // ícone próprio (quadrado) ou o meio da logo
-  if (im) { const s = Math.min(im.naturalWidth, im.naturalHeight); g.drawImage(im, (im.naturalWidth - s) / 2, (im.naturalHeight - s) / 2, s, s, 0, 0, n, n); }
+  g.fillStyle = im ? clFundoIcone(im, cor) : cor; g.fillRect(0, 0, n, n);
+  if (im) { const s = Math.min(im.naturalWidth, im.naturalHeight), z = n * (zona || 0.84), o = (n - z) / 2; g.drawImage(im, (im.naturalWidth - s) / 2, (im.naturalHeight - s) / 2, s, s, o, o, z, z); }
   else { g.fillStyle = 'rgba(255,255,255,.9)'; g.font = `700 ${Math.round(n * 0.42)}px system-ui,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText((($('#clTn') || {}).textContent || '?').trim().charAt(0).toUpperCase(), n / 2, n / 2 + n * 0.02); }
   g.restore();
 }
