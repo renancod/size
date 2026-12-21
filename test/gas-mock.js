@@ -113,7 +113,7 @@ Sheet.prototype.setName = function (n) { this.nome = n; return this; };
     Utilities: {
       DigestAlgorithm: { SHA_256: 'sha256' }, Charset: { UTF_8: 'utf8' },
       formatDate: (d, tz, f) => f.replace('yyyy', d.getFullYear()).replace('MM', pad(d.getMonth() + 1)).replace('dd', pad(d.getDate())).replace('HH', pad(d.getHours())).replace('mm', pad(d.getMinutes())),
-      computeDigest: (alg, s) => bytes(crypto.createHash('sha256').update(String(s), 'utf8').digest()),
+      computeDigest: (alg, s) => bytes(crypto.createHash('sha256').update(Array.isArray(s) ? toBuf(s) : String(s), Array.isArray(s) ? undefined : 'utf8').digest()),
       computeHmacSha256Signature: (v, k) => bytes(crypto.createHmac('sha256', k).update(v).digest()),
       computeRsaSha256Signature: (v, k) => bytes(crypto.sign('sha256', Buffer.from(v), k)),
       base64Encode: d => toBuf(d).toString('base64'),
@@ -147,7 +147,7 @@ Sheet.prototype.setName = function (n) { this.nome = n; return this; };
 
   const ctx = vm.createContext(G);
   const dir = path.join(__dirname, '..', 'backend');
-  const ordem = ['Main.gs', 'Db.gs', 'Pedidos.gs', 'Estoque.gs', 'Admin.gs', 'Setup.gs', 'Email.gs', 'Fornecedor.gs', 'Notificacoes.gs', 'Execucao.gs', 'Retroativos.gs', 'Backup.gs', 'Fvs.gs', 'FvsPadrao.gs', 'Medicoes.gs', 'Contratos.gs', 'Orcamento.gs', 'ImportAva.gs', 'RelatorioObra.gs', 'Push.gs', 'Base.gs', 'Propostas.gs', 'Cronograma.gs', 'Sinapi.gs', 'Clientes.gs', 'ContratosCliente.gs', 'Uso.gs', 'Topografia.gs', 'Envios.gs', 'ComprasCliente.gs'];
+  const ordem = ['Main.gs', 'Db.gs', 'Pedidos.gs', 'Estoque.gs', 'Admin.gs', 'Setup.gs', 'Email.gs', 'Fornecedor.gs', 'Notificacoes.gs', 'Execucao.gs', 'Retroativos.gs', 'Backup.gs', 'Fvs.gs', 'FvsPadrao.gs', 'Medicoes.gs', 'Contratos.gs', 'Orcamento.gs', 'ImportAva.gs', 'RelatorioObra.gs', 'Push.gs', 'Base.gs', 'Propostas.gs', 'Cronograma.gs', 'Sinapi.gs', 'Clientes.gs', 'ContratosCliente.gs', 'Uso.gs', 'Topografia.gs', 'Envios.gs', 'ComprasCliente.gs', 'Empreiteiros.gs', 'Contratacoes.gs', 'Assinaturas.gs'];
   const codigo = ordem.map(f => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n;\n');
   vm.runInContext(codigo, ctx, { filename: 'backend.gs' });
   ctx.chamar = q => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(q) } }).getContent());

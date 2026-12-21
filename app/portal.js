@@ -2,6 +2,7 @@
  * Abre pelo endereço próprio (c/<slug>/, que define window.CLIENTE) ou pelo app normal quando quem entra é usuário de cliente.
  * O servidor só devolve o que o cliente pode ver (rotas cli_*); aqui é só a apresentação. */
 Object.assign(IC, {
+  pen: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z',
   camera: 'M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
   shield: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10zM9 12l2 2 4-4',
   sun: 'M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4',
@@ -135,13 +136,13 @@ function portalIniciar() {
 /* duas áreas: a PRINCIPAL (do cliente: início, orçamentos — que são gerais, de nenhuma obra —, enviar arquivos e conta) e a da OBRA
  * (só os processos da obra aberta: painel, cronograma, diário, qualidade, financeiro, documentos, relatórios). Orçamentos não aparece
  * dentro da obra, para o cliente não achar que é daquela obra; para ver, ele volta à área principal. */
-const PC_OBRA_H = /^#\/c\/(obra\/|compras|compra\/|cronograma|diario|qualidade|financeiro|documentos|relatorios|rel\/)/;
+const PC_OBRA_H = /^#\/c\/(obra\/|compras|compra\/|cronograma|diario|qualidade|financeiro|documentos|relatorios|rel\/|contrataca|assinatura)/;
 const pcNaObra = () => !!pcEmp() && PC_OBRA_H.test(location.hash || '');
 function pcNav() {
   const C = pcCli(), E = pcEmp(), ob = !!E, orc = C.ve_orcamentos !== false && (!ob || C.orcamentos > 0), vs = pcVarios(), naObra = pcNaObra();
   PC.modo = naObra ? 'obra' : 'principal';
   const nav = naObra
-    ? [['#/c', 'Início', 'back', true, 'pc-voltar'], ['#/c/obra/' + enc(E.id || '_'), 'Painel', 'grid', true], ['#/c/compras', 'Compras', 'cart', pcTem('compras')], ['#/c/cronograma', 'Cronograma', 'cal', pcTem('cronograma')], ['#/c/diario', 'Diário', 'camera', pcTem('diario')],
+    ? [['#/c', 'Início', 'back', true, 'pc-voltar'], ['#/c/obra/' + enc(E.id || '_'), 'Painel', 'grid', true], ['#/c/compras', 'Compras', 'cart', pcTem('compras')], ['#/c/contratacoes', 'Contratações', 'send', pcTem('contratacoes')], ['#/c/assinaturas', 'Assinaturas', 'pen', true], ['#/c/cronograma', 'Cronograma', 'cal', pcTem('cronograma')], ['#/c/diario', 'Diário', 'camera', pcTem('diario')],
       ['#/c/qualidade', 'Qualidade', 'shield', pcTem('fvs')], ['#/c/financeiro', 'Financeiro', 'money', pcTem('financeiro')], ['#/c/documentos', 'Documentos', 'book', pcTem('documentos')],
       ['#/c/relatorios', 'Relatórios', 'pdf', pcTem('cronograma') || pcTem('diario') || pcTem('financeiro')]].filter(x => x[3])
     : [['#/c', 'Início', 'home', true], ['#/c/orcamentos', 'Orçamentos', 'file', orc], ['#/c/enviar', 'Enviar', 'upload', true], ['#/c/conta', 'Conta', 'user', true]].filter(x => x[3]);
@@ -192,7 +193,7 @@ async function portalRotear() {
   fecharModal();
   const R = [[/^#\/c$/, pcInicio], [/^#\/c\/obra\/([\w-]+)$/, pcObra], [/^#\/c\/relatorios$/, pcRels], [/^#\/c\/rel\/andamento\/(\d{4}-\d{2}-\d{2})\/(\d{4}-\d{2}-\d{2})$/, pcRelAnd],
     [/^#\/c\/rel\/rdo\/(\d{4}-\d{2}-\d{2})$/, pcRelRdo], [/^#\/c\/rel\/financeiro$/, pcRelFin], [/^#\/c\/orcamentos$/, pcOrcs], [/^#\/c\/orcamento\/([\w-]+)$/, pcOrc], [/^#\/c\/cronograma$/, pcCrono], [/^#\/c\/diario$/, pcDiarios], [/^#\/c\/diario\/(\d{4}-\d{2}-\d{2})$/, pcDiario],
-    [/^#\/c\/qualidade$/, pcFvs], [/^#\/c\/financeiro$/, pcFin], [/^#\/c\/documentos$/, pcDocs], [/^#\/c\/compras$/, pcCompras], [/^#\/c\/compra\/([\w-]+)$/, pcCompra], [/^#\/c\/enviar$/, pcEnviar], [/^#\/c\/conta$/, pcConta]];
+    [/^#\/c\/qualidade$/, pcFvs], [/^#\/c\/financeiro$/, pcFin], [/^#\/c\/documentos$/, pcDocs], [/^#\/c\/compras$/, pcCompras], [/^#\/c\/contratacoes$/, pcCtcs], [/^#\/c\/contratacao\/([\w-]+)$/, pcCtc], [/^#\/c\/assinaturas$/, pcAssLista], [/^#\/c\/assinatura\/([\w-]+)$/, pcAss], [/^#\/c\/compra\/([\w-]+)$/, pcCompra], [/^#\/c\/enviar$/, pcEnviar], [/^#\/c\/conta$/, pcConta]];
   const r = R.find(([re]) => re.test(h));
   if (!r) { location.hash = '#/c'; return; }
   carregandoView();
@@ -270,6 +271,8 @@ async function pcObra(id) {
   const d = await pcApi('cli_inicio'), A = d.andamento, C = Object.assign({}, pcCli(), d.cliente);
   view((pcVarios() ? `<a class="linkbtn" href="#/c">${ic('back')} Todos os empreendimentos</a>` : '')
     + pcHero(C, d.obra.nome || C.nome, (E && E.tipo ? esc(E.tipo) + ' · ' : '') + (A.fim ? 'término previsto ' + pcData(A.fim) : 'acompanhamento da obra'), `<div class="pc-hero-anel">${pcAnel(A.pct_exec, A.pct_prev)}<small>previsto para hoje: <b>${pcPct(A.pct_prev)}</b></small></div>`, '', '').replace('<section class="pc-hero', `<section data-empfoto="${esc(d.obra.id)}" class="pc-hero`)
+    + (d.assinaturas ? `<a class="pc-card pc-lnk pc-cp-alerta" href="#/c/assinaturas">${ic('pen')}<span><b>${d.assinaturas > 1 ? d.assinaturas + ' documentos esperam' : 'Um documento espera'} a sua assinatura</b><small>Leia e assine aqui no portal</small></span>${ic('chevron')}</a>` : '')
+    + (d.contratacoes ? `<a class="pc-card pc-lnk pc-cp-alerta" href="#/c/contratacoes">${ic('send')}<span><b>${d.contratacoes > 1 ? d.contratacoes + ' contratações esperam' : 'Uma contratação espera'} a sua aprovação</b><small>Compare as propostas dos empreiteiros e aprove</small></span>${ic('chevron')}</a>` : '')
     + (d.compras ? `<a class="pc-card pc-lnk pc-cp-alerta" href="#/c/compras">${ic('cart')}<span><b>${d.compras} ${d.compras > 1 ? 'compras esperam' : 'compra espera'} a sua autorização</b><small>Veja os orçamentos e escolha o fornecedor</small></span>${ic('chevron')}</a>` : '')
     + `<div class="pc-grade">
     ${d.prazo ? `<section class="pc-card"><div class="pc-k">${ic('cal')} Prazo da obra</div>${prazoHtml(d.prazo)}</section>` : ''}
@@ -758,4 +761,82 @@ async function pcRelFin() {
     <h3 class="pc-doc-s">Medições aprovadas e pagas</h3>${d.medicoes.length ? `<table class="pc-tab"><thead><tr><th>Medição</th><th>Período</th><th>Situação</th><th class="n">Valor</th></tr></thead><tbody>
       ${d.medicoes.map(m => `<tr><td><b>${esc(m.numero || '')}</b> ${esc(m.empreiteiro)}</td><td>${pcData(m.de)} a ${pcData(m.ate)}</td><td>${m.status === 'Paga' ? 'paga ' + pcData(m.pago_em) : 'aprovada ' + pcData(m.aprovado_em)}</td><td class="n">${pcRs(m.valor)}</td></tr>`).join('')}</tbody></table>` : '<p class="mute">Nenhuma medição aprovada ainda.</p>'}
     <p class="pc-doc-nota">Valores das medições pelos preços dos contratos com as empreiteiras.</p>`, `Financeiro ${pcCli().nome} ${pcHoje()}`);
+}
+
+/* ---------- contratações de empreiteiros (obra paga pelo cliente): mapa das propostas e aprovação ---------- */
+const PC_CTC_ST = { 'Para aprovar': 'warn', 'Em ajuste pela Size': 'info', 'Aprovada por você': 'ok', 'Fechada': 'ok', 'Contratada': 'ok' };
+async function pcCtcs() {
+  pcTit('Contratações');
+  const L = (await pcApi('cli_contratacoes')).contratacoes;
+  view(`<div class="xp"><header class="xh"><div><div class="xh-eb">${esc((pcEmp() || {}).nome || '')}</div><h1 class="xh-t">Contratações</h1><div class="xh-m"><span>propostas de empreiteiros que a Size mandou para você aprovar</span></div></div></header>
+    ${L.length ? `<section class="xs"><div class="xt-w"><table class="xt"><thead><tr><th>Serviço</th><th>Situação</th><th class="r">Propostas</th><th class="r">Menor preço</th></tr></thead><tbody>
+      ${L.map(c => `<tr class="xl" data-h="#/c/contratacao/${enc(c.id)}"><td><b>${esc(c.titulo)}</b><small>${esc(c.frente || '')}${c.ass_pendente ? ' · <b>contrato para assinar</b>' : ''}</small></td><td><span class="xst ${PC_CTC_ST[c.situacao] || ''}">${esc(c.situacao)}</span></td><td class="r">${c.recebidas}</td><td class="r">${c.menor != null ? brl(c.menor) : '—'}</td></tr>`).join('')}</tbody></table></div></section>`
+      : '<div class="xvazio"><b>Nenhuma contratação por aqui.</b>Quando a Size receber as propostas dos empreiteiros, elas aparecem aqui para você comparar e aprovar.</div>'}</div>`);
+  $$('[data-h]').forEach(r => { r.onclick = () => { location.hash = r.dataset.h; }; });
+}
+async function pcCtc(id) {
+  const c = await pcApi('cli_contratacao', { id }), P = c.propostas;
+  pcTit(c.titulo);
+  const menor = P.length ? Math.min(...P.map(p => p.total)) : 0, minItem = {};
+  c.itens.forEach(i => { const v = P.map(p => p.precos[i.id]).filter(x => x != null); minItem[i.id] = v.length ? Math.min(...v) : null; });
+  const dec = c.decisao ? P.find(p => p.id === c.decisao.proposta) : null;
+  view(`<div class="xp"><a class="linkbtn" href="#/c/contratacoes">${ic('back')} Contratações</a>
+    <header class="xh"><div><div class="xh-eb">Contratação ${esc(c.numero)} · ${esc(c.obra.nome)}</div><h1 class="xh-t">${esc(c.titulo)}</h1><div class="xh-m">${c.frente ? `<span>${esc(c.frente)}</span>` : ''}${c.prazo_txt ? `<span>prazo esperado ${esc(c.prazo_txt)}</span>` : ''}<span>enviada pela Size em ${esc(fdh(c.enviado_em))}</span></div></div></header>
+    ${c.nota ? `<div class="xnote"><b>Recado da Size:</b> ${esc(c.nota)}</div>` : ''}
+    ${c.decisao ? `<div class="xnote ok">Você aprovou <b>${esc(c.decisao.empreiteiro)}</b> (${brl(c.decisao.total)}) em ${esc(c.decisao.em)}.${c.size ? ' A Size confirmou.' : ' Falta o OK da Size.'}</div>` : ''}
+    ${c.ajuste && !c.pode_decidir ? `<div class="xnote warn">Você pediu ajuste: ${esc(c.ajuste)}</div>` : ''}
+    ${c.assinatura ? `<section class="xs"><div class="xs-h"><h2>Contrato</h2><span class="xst ${c.assinatura.status === 'Assinado' ? 'ok' : 'warn'}">${esc(c.assinatura.status)}</span>${c.assinatura.minha_vez ? `<div class="xs-a"><a class="btn peq" href="#/c/assinatura/${enc(c.assinatura.id)}">${ic('pen')} Assinar o contrato</a></div>` : ''}</div>
+      <div class="xs-b xmini">${c.assinatura.partes.map(p => `${esc(p.papel)}: ${p.status === 'assinado' ? 'assinou ' + esc(p.assinado_em) : 'aguardando'}`).join(' · ')}</div></section>` : ''}
+    <section class="xs"><div class="xs-h"><h2>Comparação das propostas</h2><span class="xn">${P.length}</span></div><div class="xt-w"><table class="xt"><thead><tr><th>Item</th><th class="r">Qtd</th>${P.map(p => `<th class="r ${p.recomendada ? 'xrec' : ''}">${esc(p.empreiteiro_nome)}${p.recomendada ? '<br><span class="xmini" style="text-transform:none;letter-spacing:0">recomendada pela Size</span>' : ''}</th>`).join('')}</tr></thead><tbody>
+      ${c.itens.map(i => `<tr><td>${esc(i.descricao)}<small>${i.tipo === 'indireto' ? 'valor global' : esc(i.grupo || '')}</small></td><td class="r">${nf(i.qtd)} ${esc(i.unidade)}</td>${P.map(p => { const v = p.precos[i.id]; return `<td class="r ${p.recomendada ? 'xrec' : ''} ${P.length > 1 && v === minItem[i.id] ? 'min' : ''}">${brl(v)}<small>${brl(v * i.qtd)}</small></td>`; }).join('')}</tr>`).join('')}
+      <tr class="xtot"><td>Total</td><td></td>${P.map(p => `<td class="r ${p.recomendada ? 'xrec' : ''} ${P.length > 1 && p.total === menor ? 'min' : ''}">${brl(p.total)}</td>`).join('')}</tr>
+      <tr><td class="xmini">Prazo · pagamento</td><td></td>${P.map(p => `<td class="r ${p.recomendada ? 'xrec' : ''}"><small>${esc(p.prazo_txt)}</small><small>${esc(p.pagamento_txt)}</small></td>`).join('')}</tr></tbody></table></div></section>
+    ${c.escopo ? `<section class="xs"><div class="xs-h"><h2>Escopo</h2></div><div class="xs-b" style="white-space:pre-wrap">${esc(c.escopo)}</div></section>` : ''}
+    ${c.pode_decidir ? `<form class="xs" id="pcCtcF"><div class="xs-h"><h2>Sua aprovação</h2></div><div class="xs-b" style="display:grid;gap:12px">
+      <div class="xpick">${P.map(p => `<label><input type="radio" name="p" value="${esc(p.id)}" ${p.recomendada ? 'checked' : ''}><span><b>${esc(p.empreiteiro_nome)}</b><small>${esc(p.prazo_txt)}${p.recomendada ? ' · recomendada pela Size' : ''}</small></span><b>${brl(p.total)}</b></label>`).join('')}</div>
+      <label>Seu nome completo<input name="nome" required minlength="5" value="${esc(S.sess.usuario.nome || '')}"></label>
+      <label class="ck"><input type="checkbox" name="ok" required> Li as propostas e aprovo a contratação da proposta marcada.</label>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between"><button type="button" class="btn sec" id="pcAj">Pedir ajuste</button><button class="btn">Aprovar</button></div></div></form>` : dec ? '' : ''}
+  </div>`);
+  if (!$('#pcCtcF')) return;
+  $('#pcCtcF').onsubmit = async e => {
+    e.preventDefault();
+    const f = e.target, v = (f.querySelector('input[name=p]:checked') || {}).value;
+    if (!v) return toast('Marque a proposta que aprova.', 1);
+    try { toast((await pcApi('cli_ctc_aprovar', { id: c.id, proposta: v, nome: f.nome.value, concordo: f.ok.checked })).msg); portalRotear(); } catch (x) { toast(x.message, 1); }
+  };
+  $('#pcAj').onclick = () => modal('Pedir ajuste', '<label>O que a Size precisa ajustar ou negociar?<textarea name="m" rows="4" required minlength="5"></textarea></label>', { ok: 'Enviar à Size', onOk: async f => { toast((await pcApi('cli_ctc_ajuste', { id: c.id, motivo: f.m.value })).msg); portalRotear(); } });
+}
+/* ---------- documentos para assinar (contratos, aditivos, medições) ---------- */
+async function pcAssLista() {
+  pcTit('Assinaturas');
+  const L = (await pcApi('cli_assinaturas')).assinaturas;
+  view(`<div class="xp"><header class="xh"><div><div class="xh-eb">${esc((pcEmp() || {}).nome || '')}</div><h1 class="xh-t">Assinaturas</h1><div class="xh-m"><span>documentos que a Size enviou para você assinar aqui no portal</span></div></div></header>
+    ${L.length ? `<section class="xs"><div class="xt-w"><table class="xt"><thead><tr><th>Documento</th><th>Situação</th><th>Enviado</th></tr></thead><tbody>
+      ${L.map(a => `<tr class="xl" data-h="#/c/assinatura/${enc(a.id)}"><td><b>${esc(a.titulo)}</b><small>${esc(a.tipo_txt)}</small></td><td>${a.minha_vez ? '<span class="xst warn">Sua vez de assinar</span>' : `<span class="xst ${a.status === 'Assinado' ? 'ok' : ''}">${esc(a.status)}</span>`}</td><td>${esc(fdh(a.criado_em))}</td></tr>`).join('')}</tbody></table></div></section>`
+      : '<div class="xvazio"><b>Nenhum documento para assinar.</b></div>'}</div>`);
+  $$('[data-h]').forEach(r => { r.onclick = () => { location.hash = r.dataset.h; }; });
+}
+async function pcAss(id) {
+  const a = await pcApi('cli_assinatura', { id });
+  pcTit(a.titulo);
+  view(`<div class="xp"><a class="linkbtn" href="#/c/assinaturas">${ic('back')} Assinaturas</a>
+    <header class="xh"><div><div class="xh-eb">${esc(a.tipo_txt)}</div><h1 class="xh-t">${esc(a.titulo)}</h1><div class="xh-m"><span class="xst ${a.status === 'Assinado' ? 'ok' : 'warn'}">${esc(a.status)}</span><span>código <span class="xcod">${esc(a.codigo)}</span></span><a class="xlink" target="_blank" rel="noopener" href="${esc(a.verificar_url)}">verificação</a></div></div></header>
+    <section class="xs"><div class="xs-h"><h2>Documento</h2></div><div class="xs-b" id="pcAPdf"><span class="xmini">Carregando o PDF…</span></div></section>
+    <section class="xs"><div class="xs-h"><h2>Quem assina</h2></div><ul class="xsig">${a.partes.map((p, k) => `<li class="${p.status === 'assinado' ? 'ok' : p.vez ? 'vez' : ''}"><span class="o">${p.status === 'assinado' ? '✓' : k + 1}</span><div><b>${esc(p.papel)}</b> · ${esc(p.nome)}<small>${p.status === 'assinado' ? 'assinou em ' + esc(p.assinado_em) : p.vez ? 'é a vez' : 'aguardando'}</small></div><span></span></li>`).join('')}</ul></section>
+    ${a.minha_vez ? `<form class="xs" id="pcAF"><div class="xs-h"><h2>Sua assinatura</h2></div><div class="xs-b" style="display:grid;gap:12px">
+      <div class="g2"><label>Seu nome completo<input name="nome" required minlength="5" value="${esc(S.sess.usuario.nome || '')}"></label><label>CPF<input name="doc" required inputmode="numeric" value="${esc(a.minha_doc)}"></label></div>
+      <label class="ck"><input type="checkbox" name="ok" required> ${esc(a.aceite)}</label>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between"><button type="button" class="btn sec" id="pcARec">Não concordo / pedir ajuste</button><button class="btn">Assinar</button></div></div></form>` : ''}</div>`);
+  pcApi('cli_ass_pdf', { id, final: a.final }).then(r => {
+    const u = URL.createObjectURL(new Blob([Uint8Array.from(atob(r.b64), x => x.charCodeAt(0))], { type: 'application/pdf' }));
+    $('#pcAPdf').innerHTML = `<iframe class="xpdf" src="${u}"></iframe><p><a class="xlink" href="${u}" target="_blank" rel="noopener">Abrir em tela cheia</a> · <a class="xlink" href="${u}" download="${esc(r.nome)}">Baixar</a></p>`;
+  }).catch(e => { $('#pcAPdf').textContent = e.message; });
+  if (!$('#pcAF')) return;
+  $('#pcAF').onsubmit = async e => {
+    e.preventDefault();
+    const f = e.target;
+    try { toast((await pcApi('cli_ass_assinar', { id, nome: f.nome.value, doc: f.doc.value, concordo: f.ok.checked, hash: a.hash, ua: navigator.userAgent })).msg); portalRotear(); } catch (x) { toast(x.message, 1); }
+  };
+  $('#pcARec').onclick = () => modal('Pedir ajuste', '<label>O que precisa mudar no documento?<textarea name="m" rows="4" required minlength="5"></textarea></label>', { ok: 'Enviar à Size', onOk: async f => { toast((await pcApi('cli_ass_recusar', { id, motivo: f.m.value })).msg); portalRotear(); } });
 }

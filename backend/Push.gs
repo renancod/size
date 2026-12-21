@@ -17,7 +17,9 @@ const PUSH_ETAPAS = {
   fvs_aprovar: 'FVS para aprovar', fvs_devolvida: 'FVS devolvida', fvs_verificar: 'FVS para verificar',
   medicao_aprovar: 'Medição para aprovar', medicao_devolvida: 'Medição devolvida', sinapi: 'SINAPI do mês novo',
   cli_diario: 'Diário de obra', cli_med: 'Medição', cli_fvs: 'Qualidade', cli_orc: 'Orçamento', cli_obra: 'Obra iniciada', cli_doc: 'Documento da obra', cota_email: 'E-mails do dia', cota_tempo: 'Limite do Google', prop_cli: 'Portal do cliente',
-  cli_envio: 'Arquivo do cliente', cli_compra: 'Compra para autorizar', autorizar: 'Requisição para autorizar', cli_ok: 'Compra autorizada pelo cliente', cli_recusa: 'Cliente não autorizou', cliente: 'Esperando o cliente', topo_nova: 'Topografia', topo_adiada: 'Topografia · data mudada', topo_concluida: 'Topografia · concluída', topo_amanha: 'Agenda da topografia'
+  cli_envio: 'Arquivo do cliente', cli_compra: 'Compra para autorizar', autorizar: 'Requisição para autorizar', cli_ok: 'Compra autorizada pelo cliente', cli_recusa: 'Cliente não autorizou', cliente: 'Esperando o cliente', topo_nova: 'Topografia', topo_adiada: 'Topografia · data mudada', topo_concluida: 'Topografia · concluída', topo_amanha: 'Agenda da topografia',
+  ctc_proposta: 'Proposta de empreiteiro', ctc_cliente: 'Contratação', ctr_vence: 'Contrato vencendo', ass_size: 'Documento para assinar', ass_recusa: 'Assinatura recusada', ass_ok: 'Documento assinado',
+  emp_vence: 'Documento vencendo', emp_vencido: 'Documento vencido', emp_falta: 'Documento faltando', cli_ctc: 'Contratação para aprovar', cli_ass: 'Documento para assinar'
 };
 
 function pushConta_() {

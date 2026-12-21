@@ -5,13 +5,13 @@
 const SCHEMA_CENTRAL = {
   Config: ['chave', 'valor', 'descricao'],
   // cliente_id preenchido = usuário do portal do cliente (só vê a obra desse cliente, só leitura)
-  Usuarios: ['id', 'nome', 'login', 'email', 'telefone', 'admin', 'ativo', 'trocar_senha', 'senha_hash', 'salt', 'criado_em', 'ultimo_acesso', 'orcamentos', 'cliente_id', 'portal_json', 'acesso_enviado_em', 'topografia'],
+  Usuarios: ['id', 'nome', 'login', 'email', 'telefone', 'admin', 'ativo', 'trocar_senha', 'senha_hash', 'salt', 'criado_em', 'ultimo_acesso', 'orcamentos', 'cliente_id', 'portal_json', 'acesso_enviado_em', 'topografia', 'empreiteiros'],
   // portal do cliente: uma linha por cliente/obra; modulos = o que ele vê; slug = endereço próprio (c/<slug>/) com ícone e nome do empreendimento
   // obra_id vazio = cliente em negociação (só vê os orçamentos enviados a ele)
   Clientes: ['id', 'nome', 'empresa', 'obra_id', 'modelo', 'modulos', 'cor', 'slug', 'publicado_em', 'ativo', 'criado_em', 'criado_por', 'atualizado_em', 'capa', 'logo', 'emps_json',
     'razao_social', 'cnpj', 'cidade', 'contato', 'cargo', 'email', 'telefone', 'obs', 'cor2', 'email_fin'],
   Acessos: ['usuario_id', 'usuario', 'obra_id', 'obra', 'perfil', 'permissoes'],
-  Obras: ['id', 'sigla', 'nome', 'endereco', 'ativa', 'planilha_id', 'pasta_id', 'criada_em', 'email_financeiro', 'lat', 'lng', 'feriados'],
+  Obras: ['id', 'sigla', 'nome', 'endereco', 'ativa', 'planilha_id', 'pasta_id', 'criada_em', 'email_financeiro', 'lat', 'lng', 'feriados', 'quem_paga'],
   Perfis: ['perfil', 'permissoes', 'descricao'],
   MateriaisPadrao: ['codigo', 'descricao', 'unidade', 'categoria'],
   ServicosPadrao: ['codigo', 'grupo', 'servico', 'unidade', 'ativo', 'fvs_modelo'],
@@ -52,7 +52,18 @@ const SCHEMA_CENTRAL = {
   // onde o topógrafo estava ao abrir o app (celular da empresa): guarda os últimos pontos de cada um
   TopoLocais: ['usuario_id', 'usuario', 'lat', 'lng', 'precisao', 'em', 'visto_em'],
   // aviso só informativo que a pessoa abriu ou dispensou no sino (some em todos os aparelhos dela)
-  AvisosVistos: ['usuario_id', 'aviso_id', 'em']
+  AvisosVistos: ['usuario_id', 'aviso_id', 'em'],
+  // Empreiteiros.gs: cadastro único de empreiteiros (vale para todas as obras), funcionários e documentos com validade
+  Empreiteiros: ['codigo', 'nome', 'razao', 'doc', 'responsavel', 'telefone', 'email', 'endereco', 'cidade', 'especialidades', 'pix', 'banco', 'obs', 'nota', 'ativo',
+    'criado_em', 'criado_por', 'atualizado_em', 'atualizado_por'],
+  EmpFuncionarios: ['id', 'empreiteiro', 'nome', 'cpf', 'funcao', 'telefone', 'admissao', 'ativo', 'criado_em', 'criado_por'],
+  // funcionario vazio = documento da empresa; substituido = Sim quando entrou um documento novo do mesmo tipo (o antigo fica no histórico)
+  EmpDocumentos: ['id', 'empreiteiro', 'funcionario', 'tipo', 'descricao', 'emissao', 'validade', 'arquivo_id', 'arquivo_nome', 'substituido', 'criado_em', 'criado_por'],
+  // em que obras o empreiteiro está (aba Equipes da obra): liga o cadastro único às frentes, contratos e medições
+  EmpObras: ['empreiteiro', 'obra_id', 'equipe', 'criado_em'],
+  // Assinaturas.gs: assinatura eletrônica de documentos (contratos, aditivos, medições…) com código de verificação
+  Assinaturas: ['id', 'codigo', 'tipo', 'obra_id', 'obra_nome', 'ref', 'titulo', 'arquivo_id', 'arquivo_nome', 'hash', 'status', 'partes_json', 'historico_json',
+    'criado_em', 'criado_por', 'concluido_em', 'final_id', 'final_hash', 'motivo']
 };
 const SCHEMA_OBRA = {
   Pedidos: ['numero', 'criado_em', 'solicitante_id', 'solicitante', 'frente', 'prioridade', 'necessidade', 'observacoes',
@@ -67,14 +78,14 @@ const SCHEMA_OBRA = {
   // frente geral; os valores (preço cobrado do cliente e custos orçados) são do orçamento do empreendimento; inicio/fim = cronograma físico-financeiro
   Frentes: ['codigo', 'nome', 'descricao', 'ativa', 'preco', 'custo_direto', 'adm_local', 'indiretas', 'tributos', 'inicio', 'fim', 'contrato'],
   // contratos com o cliente: o principal (Gerar obra), aditivos e contratos novos, com o PDF e os dias úteis de prazo a mais
-  ContratosCliente: ['id', 'tipo', 'numero', 'data', 'descricao', 'valor', 'dias_uteis', 'proposta_id', 'proposta', 'arquivo_id', 'arquivo_nome', 'criado_em', 'criado_por', 'cliente'],
+  ContratosCliente: ['id', 'tipo', 'numero', 'data', 'descricao', 'valor', 'dias_uteis', 'proposta_id', 'proposta', 'arquivo_id', 'arquivo_nome', 'criado_em', 'criado_por', 'cliente', 'ass_id'],
   Recebimentos: ['id', 'pedido', 'item', 'material_cod', 'descricao', 'qtd', 'unidade', 'data', 'usuario', 'nf', 'obs', 'frente'],
   Estoque: ['id', 'data', 'tipo', 'material_cod', 'descricao', 'unidade', 'qtd', 'pedido', 'frente', 'usuario', 'obs'],
   Arquivos: ['id', 'pedido', 'tipo', 'nome', 'url', 'file_id', 'data', 'usuario', 'origem'],
   // módulo Execução / Diário de obra
   Etapas: ['codigo', 'nome', 'local', 'frente', 'responsavel', 'obs', 'ativa', 'criado_em', 'criado_por', 'empreiteiro', 'contrato_tipo', 'contrato_numero', 'contrato_data', 'contrato_id', 'sem_contrato_motivo'],
   EtapaItens: ['id', 'etapa', 'ordem', 'servico_cod', 'servico', 'grupo', 'unidade', 'qtd_prevista', 'inicio', 'termino', 'qtd_original', 'inicio_original', 'termino_original', 'ativo', 'contrato_item', 'orc_item'],
-  Equipes: ['codigo', 'nome', 'pessoas', 'encarregado', 'ativa', 'empresa', 'responsavel', 'telefone', 'email', 'documento', 'endereco'],
+  Equipes: ['codigo', 'nome', 'pessoas', 'encarregado', 'ativa', 'empresa', 'responsavel', 'telefone', 'email', 'documento', 'endereco', 'emp_central'],
   Diarios: ['numero', 'data', 'status', 'condicao', 'aditivo', 'responsavel_id', 'responsavel', 'chuva_manha', 'chuva_tarde', 'chuva_trabalho', 'chuva_dia',
     'tmin', 'tmax', 'vento', 'sugestao', 'ocorrencias', 'obs', 'enviado_por', 'enviado_em', 'revisado_por', 'revisado_em', 'clima_final', 'clima_json', 'criado_em', 'atualizado_em',
     // cliente = Sim: o engenheiro liberou este dia para o portal do cliente (serviços, clima e fotos; nunca ocorrências e observações)
@@ -88,12 +99,12 @@ const SCHEMA_OBRA = {
   Fvs: ['id', 'numero', 'modelo', 'modelo_nome', 'modelo_rev', 'categoria', 'tipo', 'modelo_json', 'etapa', 'item_id', 'servico', 'status', 'vistoria', 'checklist_json', 'nc_json', 'alteracao_sim', 'alteracao', 'alteracao_aut',
     'anexos_json', 'vistorias_json', 'historico_json', 'preenchido_por', 'enviado_em', 'enviado_por', 'aprovado_por', 'aprovado_em', 'motivo', 'hash', 'pasta_id', 'pdf_id', 'auto_aprovada', 'criado_em', 'criado_por', 'atualizado_em'],
   // Medições de empreiteiros (por frente de trabalho; só serviços concluídos e com FVS aprovada)
-  Medicoes: ['id', 'numero', 'empreiteiro', 'empreiteiro_nome', 'de', 'ate', 'status', 'obs', 'criado_em', 'criado_por', 'enviado_em', 'enviado_por', 'aprovado_em', 'aprovado_por', 'motivo', 'hash', 'pasta_id', 'pdf_id', 'pago_em', 'pago_obs', 'auto_aprovada', 'historico_json', 'atualizado_em'],
+  Medicoes: ['id', 'numero', 'empreiteiro', 'empreiteiro_nome', 'de', 'ate', 'status', 'obs', 'criado_em', 'criado_por', 'enviado_em', 'enviado_por', 'aprovado_em', 'aprovado_por', 'motivo', 'hash', 'pasta_id', 'pdf_id', 'pago_em', 'pago_obs', 'auto_aprovada', 'historico_json', 'atualizado_em', 'ass_id'],
   // Contratos de empreiteiros (planilha de serviços contratados; a frente de trabalho se liga a um contrato e a itens dele)
   Contratos: ['id', 'numero', 'empreiteiro', 'empreiteiro_nome', 'status', 'objeto', 'escopo', 'data_assinatura', 'local_assinatura', 'vigencia_ini', 'vigencia_fim', 'prazo_txt',
     'valor_global', 'permuta_valor', 'permuta_desc', 'pag_forma', 'pag_periodicidade', 'pag_obs', 'fat_nf_pct', 'fat_recibo_pct', 'retencoes', 'reajuste',
     'multa1_pct', 'multa2_pct', 'multa_diaria', 'garantia', 'aviso_dias', 'contratante_nome', 'contratante_doc', 'contratante_end', 'administradora', 'foro',
-    'clausulas_extra', 'obs', 'pdf_id', 'pdf_nome', 'minuta_id', 'minuta_em', 'pasta_id', 'historico_json', 'criado_em', 'criado_por', 'atualizado_em'],
+    'clausulas_extra', 'obs', 'pdf_id', 'pdf_nome', 'minuta_id', 'minuta_em', 'pasta_id', 'historico_json', 'criado_em', 'criado_por', 'atualizado_em', 'ass_id', 'contratacao'],
   // comp_cod: composição da base de preços (planilha central) de onde o serviço saiu
   ContratoItens: ['id', 'contrato', 'ordem', 'grupo', 'codigo', 'servico_cod', 'servico', 'unidade', 'qtd', 'unitario', 'ativo', 'orc_item', 'comp_cod'],
   // responsabilidades técnicas do contrato (ART, RRT, TRT…): condição para liberar o contrato para assinatura
@@ -103,7 +114,13 @@ const SCHEMA_OBRA = {
   // Orçamento da obra: o que cada frente geral (aba Frentes) precisa executar, com preço de referência de material e de mão de obra
   OrcItens: ['id', 'frente', 'ordem', 'codigo', 'servico_cod', 'servico', 'grupo', 'unidade', 'qtd', 'unit_material', 'unit_mo', 'obs', 'ativo', 'criado_em', 'criado_por', 'atualizado_em', 'unit_venda'],
   // materiais do orçamento: por serviço (coef = quanto gasta por unidade do serviço) ou direto na frente (qtd total)
-  OrcMateriais: ['id', 'frente', 'orc_item', 'material_cod', 'descricao', 'unidade', 'coef', 'qtd', 'obs', 'ativo']
+  OrcMateriais: ['id', 'frente', 'orc_item', 'material_cod', 'descricao', 'unidade', 'coef', 'qtd', 'obs', 'ativo'],
+  // Contratacoes.gs: concorrência de empreiteiros (o que executar, com quantidades; cada empreiteiro põe o preço pelo link)
+  Contratacoes: ['id', 'numero', 'titulo', 'escopo', 'frente', 'local', 'prazo_txt', 'prazo_resposta', 'status', 'quem_paga', 'obs', 'recomendada', 'cli_nota', 'cli_enviado_em',
+    'cli_decisao_json', 'cli_ajuste', 'size_decisao_json', 'contrato_id', 'historico_json', 'criado_em', 'criado_por', 'atualizado_em'],
+  ContratacaoItens: ['id', 'contratacao', 'ordem', 'grupo', 'descricao', 'unidade', 'qtd', 'tipo', 'orc_item', 'servico_cod', 'obs', 'ativo'],
+  PropostasEmp: ['id', 'contratacao', 'empreiteiro', 'empreiteiro_nome', 'email', 'telefone', 'status', 'convidado_em', 'convidado_por', 'visto_em', 'enviado_em', 'total',
+    'prazo_txt', 'pagamento_txt', 'validade_txt', 'obs', 'arquivo_id', 'arquivo_nome', 'precos_json', 'origem', 'historico_json']
 };
 
 let _central = null;

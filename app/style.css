@@ -2097,3 +2097,151 @@ body.portal .pc-k .ic{color:var(--pc)}
 .pc-cp-nums{grid-template-columns:minmax(0,.8fr) minmax(0,.8fr) minmax(0,1.5fr)}.pc-cp-nums b{white-space:nowrap;overflow-wrap:normal;font-size:clamp(.92rem,4.2vw,1.15rem)}
 .pc-cp-oc{justify-self:start;margin-top:6px;display:inline-flex;gap:6px;align-items:center}.pc-cp-oc .ic{width:16px;height:16px}
 .pc-top img.pc-logo.pc-logo-cheio,.pc-marca img.pc-logo.pc-logo-cheio{background:none;padding:0}
+
+/* =====================================================================
+ * Padrão "Linha" (dez/2026) — telas de processo: empreiteiros, contratações, assinaturas.
+ * Mesmas cores do app (navy, teal), sem degradês nem sombras: folhas brancas com borda fina,
+ * números alinhados (tabular), situação como ponto + texto, etapas do processo em régua.
+ * ===================================================================== */
+.xp{max-width:1180px;margin:0 auto;display:grid;gap:16px}
+.xh{display:flex;align-items:flex-end;justify-content:space-between;gap:12px 20px;flex-wrap:wrap;padding:2px 0 4px}
+.xh-eb{font-size:.72rem;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--mute);display:flex;gap:8px;align-items:center}
+.xh-eb a{color:var(--mute);text-decoration:none}.xh-eb a:hover{color:var(--navy)}
+.xh-t{font-size:1.45rem;line-height:1.2;font-weight:700;color:var(--navy);letter-spacing:-.01em;margin:4px 0 2px}
+.xh-m{color:var(--mute);font-size:.88rem;display:flex;flex-wrap:wrap;gap:4px 14px}
+.xh-a{display:flex;gap:8px;flex-wrap:wrap}
+.xs{background:#fff;border:1px solid var(--line);border-radius:8px;min-width:0}
+.xs-h{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line);min-height:48px;flex-wrap:wrap}
+.xs-h h2{font-size:.74rem;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);font-weight:700;margin:0}
+.xs-h .xn{font-size:.74rem;color:var(--mute);font-weight:600;font-variant-numeric:tabular-nums}
+.xs-h .xs-a{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.xs-b{padding:16px}
+.xs-b>p:first-child{margin-top:0}
+.xs-f{padding:10px 16px;border-top:1px solid var(--line);background:#FAFBFC;border-radius:0 0 8px 8px;font-size:.85rem;color:var(--mute)}
+.xg2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.xg3{display:grid;grid-template-columns:minmax(0,2fr) minmax(280px,1fr);gap:16px;align-items:start}
+@media (max-width:1180px){.xg3{grid-template-columns:1fr}}@media (max-width:900px){.xg2{grid-template-columns:1fr}}
+
+/* números em faixa (sem cartões coloridos) */
+.xm{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));background:#fff;border:1px solid var(--line);border-radius:8px}
+.xm>div{padding:14px 16px;border-left:1px solid var(--line);display:grid;gap:2px;align-content:start}
+.xm>div:first-child{border-left:0}
+.xm small{font-size:.72rem;text-transform:uppercase;letter-spacing:.07em;color:var(--mute);font-weight:700}
+.xm b{font-size:1.3rem;color:var(--navy);font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.xm span{font-size:.8rem;color:var(--mute)}
+.xm b.err{color:var(--err)}.xm b.warn{color:var(--warn)}.xm b.ok{color:var(--ok)}
+@media (max-width:640px){.xm>div:nth-child(odd){border-left:0}.xm>div:nth-child(n+3){border-top:1px solid var(--line)}}
+
+/* tabela */
+.xt-w{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.xt{width:100%;border-collapse:collapse;font-size:.9rem;font-variant-numeric:tabular-nums}
+.xt th{text-align:left;font-size:.7rem;text-transform:uppercase;letter-spacing:.07em;color:var(--mute);font-weight:700;padding:9px 12px;border-bottom:1px solid var(--line);background:#FAFBFC;white-space:nowrap}
+.xt td{padding:11px 12px;border-bottom:1px solid #EEF1F4;vertical-align:top}
+.xt tr:last-child td{border-bottom:0}
+.xt .r{text-align:right;white-space:nowrap}
+.xt td.nw{white-space:nowrap}
+.xt .c{text-align:center}
+.xt td small{display:block;color:var(--mute);font-size:.78rem;margin-top:2px}
+.xt tr.xl{cursor:pointer}.xt tr.xl:hover td{background:#F6F8FB}
+.xt tr.xg td{background:#FAFBFC;font-size:.74rem;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);font-weight:700;padding:7px 12px}
+.xt tr.xtot td{border-top:1px solid var(--line);font-weight:700;color:var(--navy);background:#FAFBFC}
+.xt td.min{color:var(--ok);font-weight:700}
+.xt th.xrec,.xt td.xrec{box-shadow:inset 2px 0 0 var(--navy),inset -2px 0 0 var(--navy)}
+.xt th.xrec{color:var(--navy)}
+.xt input{min-height:38px;padding:6px 8px;font-size:15px;text-align:right;max-width:140px}
+
+/* situação: ponto + texto */
+.xst{display:inline-flex;align-items:center;gap:7px;font-size:.84rem;font-weight:600;color:var(--mute);white-space:nowrap}
+.xst::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
+.xst.ok{color:var(--ok)}.xst.warn{color:var(--warn)}.xst.err{color:var(--err)}.xst.info{color:var(--blue)}.xst.navy{color:var(--navy)}.xst.teal{color:var(--teal)}
+
+/* régua de etapas do processo */
+.xflow{display:flex;list-style:none;margin:0;padding:0;gap:6px;counter-reset:xf}
+.xflow li{flex:1;min-width:0;font-size:.76rem;color:var(--mute);font-weight:600;padding-top:9px;border-top:3px solid var(--line);counter-increment:xf;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.xflow li::before{content:counter(xf) " · "}
+.xflow li.feito{border-top-color:var(--teal);color:var(--teal)}
+.xflow li.atual{border-top-color:var(--navy);color:var(--navy);font-weight:800}
+.xflow li.parado{border-top-color:var(--err);color:var(--err)}
+@media (max-width:640px){.xflow li{font-size:0;padding-top:6px}.xflow li::before{font-size:.72rem}.xflow li.atual{font-size:.72rem}}
+
+/* controle segmentado (filtros) */
+.xseg{display:inline-flex;border:1px solid #CBD5DD;border-radius:6px;overflow:hidden;background:#fff;flex-wrap:wrap}
+.xseg button{border:0;background:none;font:inherit;font-size:.85rem;font-weight:600;color:var(--navy);padding:7px 12px;cursor:pointer;border-left:1px solid #CBD5DD;display:inline-flex;gap:6px;align-items:center}
+.xseg button:first-child{border-left:0}
+.xseg button.on{background:var(--navy);color:#fff}
+.xseg button i{font-style:normal;font-variant-numeric:tabular-nums;opacity:.75}
+.xbusca{display:flex;align-items:center;gap:8px;border:1px solid #CBD5DD;border-radius:6px;padding:0 10px;background:#fff;min-width:220px;flex:1;max-width:360px}
+.xbusca input{border:0;outline:0;min-height:36px;padding:0;font-size:15px}
+.xbusca .ic{color:var(--mute);width:18px;height:18px}
+
+/* lista de definições e notas */
+.xkv{display:grid;grid-template-columns:160px minmax(0,1fr);gap:8px 16px;margin:0;font-size:.92rem}
+.xkv dt{color:var(--mute);font-size:.84rem}.xkv dd{margin:0;min-width:0;overflow-wrap:anywhere}
+@media (max-width:640px){.xkv{grid-template-columns:1fr;gap:2px}.xkv dd{margin-bottom:8px}}
+.xnote{border-left:3px solid var(--navy);background:#F5F7FB;padding:10px 14px;font-size:.88rem;border-radius:0 6px 6px 0}
+.xnote.warn{border-left-color:var(--warn);background:var(--warn-l)}.xnote.err{border-left-color:var(--err);background:var(--err-l)}.xnote.ok{border-left-color:var(--ok);background:var(--ok-l)}
+.xvazio{border:1px dashed #CBD5DD;border-radius:8px;padding:26px 18px;text-align:center;color:var(--mute);font-size:.92rem;background:#fff}
+.xvazio b{display:block;color:var(--navy);margin-bottom:4px;font-size:1rem}
+.xlink{background:none;border:0;padding:0;font:inherit;font-weight:600;color:var(--teal);cursor:pointer;text-decoration:none;display:inline-flex;gap:5px;align-items:center}
+.xlink:hover{text-decoration:underline}.xlink .ic{width:16px;height:16px}
+.xlink.err{color:var(--err)}
+.xmini{font-size:.8rem;color:var(--mute)}
+.xbar{height:4px;background:#EEF1F4;border-radius:2px;overflow:hidden;margin-top:6px}.xbar i{display:block;height:100%;background:var(--teal)}
+
+/* partes de uma assinatura, na ordem */
+.xsig{list-style:none;margin:0;padding:0}
+.xsig li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:12px 16px;border-bottom:1px solid #EEF1F4}
+.xsig li:last-child{border-bottom:0}
+.xsig .o{width:26px;height:26px;border-radius:50%;border:1.5px solid #CBD5DD;display:grid;place-items:center;font-size:.78rem;font-weight:700;color:var(--mute);font-variant-numeric:tabular-nums}
+.xsig li.ok .o{background:var(--ok);border-color:var(--ok);color:#fff}
+.xsig li.vez .o{border-color:var(--navy);color:var(--navy);box-shadow:0 0 0 3px #E7ECF6}
+.xsig li.xrec .o{background:var(--err);border-color:var(--err);color:#fff}
+.xsig b{color:var(--txt);font-weight:600}.xsig small{color:var(--mute);display:block;font-size:.8rem}
+.xsig .acts{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.xcod{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.86rem;letter-spacing:.04em;color:var(--navy);background:#F1F4F9;border-radius:4px;padding:2px 6px}
+.xhash{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.74rem;color:var(--mute);overflow-wrap:anywhere}
+
+/* pacote de itens no formulário */
+.xitens{display:grid;gap:0;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.xit{display:grid;grid-template-columns:minmax(0,1fr) 90px 110px 120px 36px;gap:8px;padding:8px 10px;border-bottom:1px solid #EEF1F4;align-items:center;background:#fff}
+.xit:last-child{border-bottom:0}
+.xit.cab{background:#FAFBFC;font-size:.7rem;text-transform:uppercase;letter-spacing:.07em;color:var(--mute);font-weight:700}
+.xit input,.xit select{min-height:38px;padding:6px 8px;font-size:15px}
+.xit .xorc{font-size:.74rem;color:var(--teal);display:block;margin-top:2px}
+@media (max-width:640px){.xit{grid-template-columns:1fr 1fr 36px}.xit>:first-child{grid-column:1/-1}.xit.cab{display:none}}
+.xpick{display:grid;gap:0;border:1px solid var(--line);border-radius:8px;max-height:52vh;overflow:auto}
+.xpick label{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 12px;border-bottom:1px solid #EEF1F4;font-weight:500;color:var(--txt);cursor:pointer}
+.xpick label:last-child{border-bottom:0}
+.xpick label:hover{background:#F6F8FB}
+.xpick input{width:18px;height:18px;min-height:0}
+.xpick small{display:block;color:var(--mute);font-weight:400}
+
+/* relatório para imprimir */
+@media print{body.x-imprimindo .menu,body.x-imprimindo .topo,body.x-imprimindo .xh-a,body.x-imprimindo .noprint{display:none!important}
+  body.x-imprimindo .conteudo{margin:0!important;padding:0!important}body.x-imprimindo .xs{break-inside:avoid}}
+
+/* páginas de link (empreiteiro, assinatura, verificação) */
+.xext{max-width:860px;margin:0 auto;padding:18px 14px 40px;display:grid;gap:16px}
+.xext-top{background:var(--navy);color:#fff;padding:calc(12px + var(--sat)) 18px 12px;display:flex;align-items:center;gap:12px}
+.xext-top img{height:30px;background:#fff;border-radius:6px;padding:3px 6px}
+.xext-top b{font-size:1rem}.xext-top small{display:block;color:#B9C6E4;font-size:.78rem}
+.xpdf{width:100%;height:70vh;border:1px solid var(--line);border-radius:8px;background:#F4F6F8}
+.xtabs{display:flex;gap:2px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.xtabs a{padding:10px 14px;font-weight:600;font-size:.9rem;color:var(--mute);text-decoration:none;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.xtabs a:hover{color:var(--navy)}
+.xtabs a.on{color:var(--navy);border-bottom-color:var(--navy)}
+.xtabs small{font-variant-numeric:tabular-nums;color:var(--mute);font-weight:600;margin-left:4px}
+.xp>*,.xext>*{min-width:0}
+.xh>div:first-child{min-width:0}.xh-t{overflow-wrap:anywhere}
+.xlogo{font-size:0}
+/* tabela que vira cartões no celular (proposta do empreiteiro) */
+@media (max-width:640px){
+  .xt.xcard thead{display:none}
+  .xt.xcard tr{display:grid;grid-template-columns:1fr 1.2fr 1fr;gap:4px 12px;padding:12px;border-bottom:1px solid #EEF1F4}
+  .xt.xcard td{border:0;padding:0}
+  .xt.xcard td:first-child{grid-column:1/-1;font-weight:600}
+  .xt.xcard td[data-l]::before{content:attr(data-l);display:block;font-size:.7rem;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);font-weight:700;text-align:left}
+  .xt.xcard td.r{text-align:left}
+  .xt.xcard input{max-width:none;width:100%;text-align:left}
+  .xt.xcard tr.xtot{background:#FAFBFC}
+}

@@ -10,8 +10,8 @@
  *   (contratado, medido, pago, saldo) e medições aprovadas/pagas, com o PDF arquivado.
  */
 const CLI_GERAIS_ = ['sessao', 'trocarSenha', 'notificacoes', 'push_registrar', 'push_remover', 'push_teste'];
-const CLI_MODULOS_ = { cronograma: 'Cronograma', diario: 'Diário de obra', fvs: 'Qualidade (FVS)', financeiro: 'Financeiro (contratos, medições e pagamentos)', documentos: 'Documentos (contratos, aditivos, ART, projetos…)' };
-const CLI_MODELOS_ = { gestao: ['cronograma', 'diario', 'fvs', 'financeiro', 'documentos'], global: ['cronograma', 'diario', 'fvs', 'documentos'] };
+const CLI_MODULOS_ = { cronograma: 'Cronograma', diario: 'Diário de obra', fvs: 'Qualidade (FVS)', financeiro: 'Financeiro (contratos, medições e pagamentos)', documentos: 'Documentos (contratos, aditivos, ART, projetos…)', contratacoes: 'Contratações (aprovar propostas de empreiteiros e assinar contratos)' };
+const CLI_MODELOS_ = { gestao: ['cronograma', 'diario', 'fvs', 'financeiro', 'documentos', 'contratacoes'], global: ['cronograma', 'diario', 'fvs', 'documentos'] };
 const CLI_COR_PADRAO_ = '#1D6F5F';
 /* segunda cor do portal (detalhes, faixas e destaques): a escolhida no cadastro ou, sem ela, um tom escuro da cor principal */
 function cliCor2_(c) {
@@ -48,7 +48,7 @@ function cliEmpsU_(c, u) {
   const A = cliAcesso_(u);
   return cliEmps_(c).filter(e => A.obras === 'todas' || A.obras.indexOf(e.obra) >= 0)
     // compras (autorizar pedidos) acompanha o financeiro: login sem financeiro também não autoriza compras
-    .map(e => Object.assign({}, e, { modulos: A.modulos ? e.modulos.filter(m => A.modulos.indexOf(m === 'compras' ? 'financeiro' : m) >= 0) : e.modulos }));
+    .map(e => Object.assign({}, e, { modulos: A.modulos ? e.modulos.filter(m => A.modulos.indexOf(m === 'compras' || m === 'contratacoes' ? 'financeiro' : m) >= 0 || (m === 'contratacoes' && A.modulos.indexOf('contratacoes') >= 0)) : e.modulos }));
 }
 function cliAchar_(id) {
   const k = 'cl|' + id;
@@ -251,7 +251,8 @@ function cliMedPdf_(q, ctx) {
 /* ---------- documentos: contratos, aditivos e outros PDFs da obra marcados "o cliente vê" (ContratosCliente.gs) ---------- */
 function cliDocumentos_(q, ctx) {
   return { documentos: ccDoCliente_(ctx).map(c => ({ id: String(c.id), tipo: c.tipo, numero: c.numero, data: ymd_(c.data), descricao: c.descricao || '',
-    valor: ccEContrato_(c.tipo) ? num_(c.valor) : null, dias_uteis: ccEContrato_(c.tipo) ? num_(c.dias_uteis) : 0, arquivo: !!c.arquivo_id, arquivo_nome: c.arquivo_nome || '' })) };
+    valor: ccEContrato_(c.tipo) ? num_(c.valor) : null, dias_uteis: ccEContrato_(c.tipo) ? num_(c.dias_uteis) : 0, arquivo: !!c.arquivo_id, arquivo_nome: c.arquivo_nome || '',
+    assinatura: (a => a ? { id: String(a.id), status: a.status, codigo: a.codigo } : null)(assDoDoc_(ctx, 'contrato_cli', c.id)) })) };
 }
 function cliDocArquivo_(q, ctx) {
   if (!ccDoCliente_(ctx).some(c => String(c.id) === String(q.id))) throw new Error('Documento não disponível.');
@@ -292,6 +293,8 @@ function cliInicio_(q, ctx) {
     r.diario = d ? cliDiaResumo_(ctx, d, obraTab_(ctx, 'Producao').all(), obraTab_(ctx, 'FotosExec').all()) : null;
   }
   if (ctx.mods.indexOf('compras') >= 0) r.compras = obraTab_(ctx, 'Pedidos').all().filter(p => p.status === 'Aguardando cliente').length;
+  if (ctx.mods.indexOf('contratacoes') >= 0) r.contratacoes = obraTab_(ctx, 'Contratacoes').all().filter(x => x.status === CTC_ST_.cli).length;
+  try { ctx.cli = ctx.cli || cliAchar_(ctx.u.cliente_id); r.assinaturas = cliAssListar_(q, ctx).assinaturas.filter(a => a.minha_vez).length; } catch (x) { r.assinaturas = 0; }
   if (ctx.mods.indexOf('financeiro') >= 0) {
     try { const F = cliFinanceiro_(q, ctx); r.financeiro = F.total; r.medicao = F.medicoes[0] || null; } catch (e) { r.financeiro = null; }
   }
@@ -331,6 +334,8 @@ function cliNotif_(ctx) {
       add(op + 'c|' + p.numero + '|' + fmtVal_(p.cli_enviado_em) + (dias > 2 ? '|lembrete' : ''), 'cli_compra', (dias > 2 ? 'Lembrete: ' : '') + 'compra para autorizar' + (p.frente ? ' · ' + p.frente : ''), p.motivo || p.numero, '#/c/compra/' + encodeURIComponent(p.numero), p.cli_enviado_em);
     });
     if (mods.indexOf('fvs') >= 0) cliFvsLista_(cx).filter(f => novo(f.aprovado_em)).forEach(f => add(op + 'f|' + f.id, 'cli_fvs', 'FVS ' + (f.numero || '') + ' aprovada', f.servico || f.modelo_nome, '#/c/qualidade', f.aprovado_em));
+    if (mods.indexOf('contratacoes') >= 0) obraTab_(cx, 'Contratacoes').all().filter(x => x.status === CTC_ST_.cli).forEach(x => add(op + 'ctc|' + x.id + '|' + fmtVal_(x.cli_enviado_em), 'cli_ctc', 'Contratação para aprovar: ' + x.titulo, 'propostas de empreiteiros', '#/c/contratacao/' + encodeURIComponent(x.id), x.cli_enviado_em));
+    try { cliNotifAss_(ctx, cx, (id, etapa, texto, resumo, rota, quando) => add(op + id, etapa, texto, resumo, rota, quando)); } catch (x) { /* não derruba o sino */ }
   });
   return itens;
 }

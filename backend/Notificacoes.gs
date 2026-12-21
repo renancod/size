@@ -84,7 +84,13 @@ function notifMontar_(ctx) {
     try {
       notifExec_(c, x => itens.push(Object.assign({ obra: String(o.id), obra_nome: o.nome, resumo: '', situacao: '', prioridade: '' }, x, { id: o.id + '|' + x.id })));
     } catch (e) { /* execução não derruba os avisos de compras */ }
+    // contratações de empreiteiros, contratos vencendo e assinaturas eletrônicas
+    const push = x => itens.push(Object.assign({ obra: String(o.id), obra_nome: o.nome, numero: '', resumo: '', situacao: '', prioridade: '' }, x, { id: o.id + '|' + x.id }));
+    try { notifCtc_(c, push); } catch (e) { /* não derruba o sino */ }
+    try { notifAss_(c, push); } catch (e) { /* não derruba o sino */ }
   });
+  // cadastro de empreiteiros: documentos vencendo, vencidos e faltando (quem cuida do setor)
+  try { empNotif_(ctx).forEach(x => itens.push(x)); } catch (e) { /* não derruba o sino */ }
   // SINAPI do mês novo publicado: avisa quem gerencia a base de preços
   try { sinNotif_({ base: nivelBase_(ctx.u), admin: ctx.admin }).forEach(x => itens.push(x)); } catch (e) { /* sem SINAPI ainda */ }
   // portal do cliente: considerações novas e aceites pelo app
@@ -101,7 +107,7 @@ function notifMontar_(ctx) {
 }
 
 /* avisos só informativos (não pedem nada): somem do sino quando a pessoa abre ou dispensa; os outros ficam até a tarefa ser feita */
-const NOTIF_INFO_ = ['meu', 'pago', 'entrega', 'topo_concluida', 'topo_adiada'];
+const NOTIF_INFO_ = ['meu', 'pago', 'entrega', 'topo_concluida', 'topo_adiada', 'ass_ok'];
 function notifSemVistos_(ctx, itens) {
   const vistos = {};
   central_('AvisosVistos').all().forEach(x => { if (String(x.usuario_id) === String(ctx.u.id)) vistos[String(x.aviso_id)] = 1; });

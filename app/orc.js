@@ -419,7 +419,7 @@ async function vObraContratos() {
     ${ct.map(c => `<div class="card cc-item"><div class="cc-h"><span class="cc-ic">${ic(CC_IC[c.tipo] || 'file')}</span><div><b>${esc(c.numero)}</b> <span class="badge">${esc(c.tipo)}</span> ${vis(c)}<br><small>${fd(c.data)}${c.proposta ? ' · do orçamento ' + esc(c.proposta) : ''}${c.descricao ? ' · ' + esc(c.descricao) : ''}</small></div>
         <div class="cc-v"><b>${orM(c.valor)}</b>${c.dias_uteis ? `<small>+${c.dias_uteis} dias úteis</small>` : ''}</div></div>
       ${c.frentes.length ? `<div class="cc-fr">${c.frentes.map(f => `<a class="pc-chip" href="#/obra/frente/${enc(f.codigo)}">${esc(f.nome)}</a>`).join('')}</div>` : '<small class="mute">Nenhuma frente geral ligada.</small>'}
-      <div class="acoes">${arq(c)}${ger ? `<button type="button" class="btn sec peq" data-cced="${esc(c.id)}">Editar</button>` : ''}</div></div>`).join('') || '<div class="card vazio"><p>Nenhum contrato cadastrado. O contrato principal é criado no <b>Gerar obra</b>; para obra antiga, cadastre aqui.</p></div>'}
+      <div class="acoes">${arq(c)}${ger ? `<button type="button" class="btn sec peq" data-cced="${esc(c.id)}">Editar</button>` : ''}${ger && c.arquivo && typeof sgCaixa === 'function' ? `<button type="button" class="btn sec peq" data-ccass="${esc(c.id)}">${ic('pen')} Assinatura eletrônica</button>` : ''}</div></div>`).join('') || '<div class="card vazio"><p>Nenhum contrato cadastrado. O contrato principal é criado no <b>Gerar obra</b>; para obra antiga, cadastre aqui.</p></div>'}
     <div class="card"><h3>${ic('book')} Outros documentos <small>ART, licenças, projetos, alvarás…</small></h3>
       ${docs.map(c => `<div class="cc-doc"><span><b>${esc(c.numero)}</b> <span class="badge">${esc(c.tipo)}</span> ${vis(c)}<br><small>${fd(c.data)}${c.descricao ? ' · ' + esc(c.descricao) : ''}</small></span>
         <span class="acoes">${arq(c)}${ger ? `<button type="button" class="btn sec peq" data-cced="${esc(c.id)}">Editar</button>` : ''}</span></div>`).join('') || '<p class="mute" style="margin:0">Nenhum documento ainda.</p>'}</div>`));
@@ -427,6 +427,12 @@ async function vObraContratos() {
   if ($('#ccNovo')) $('#ccNovo').onclick = () => mCc(L, null);
   if ($('#ccDoc')) $('#ccDoc').onclick = () => mCc(L, null, true);
   $$('[data-cced]').forEach(b => { b.onclick = () => mCc(L, L.contratos.find(c => c.id === b.dataset.cced)); });
+  $$('[data-ccass]').forEach(b => { b.onclick = () => {
+    const c = L.contratos.find(x => x.id === b.dataset.ccass);
+    modal('Assinatura eletrônica', '<div id="ccAssBox"></div>', { semRodape: true, larga: true });
+    sgCaixa($('#ccAssBox'), { tipo: 'contrato_cli', ref: c.id, titulo: c.tipo + ' ' + c.numero + (c.descricao ? ' · ' + c.descricao : ''),
+      partes: [{ papel: 'Contratante', tipo: 'cliente', nome: D.obra.cliente || 'Cliente' }, { papel: 'Contratada', tipo: 'size', nome: 'Size Engenharia' }] });
+  }; });
   $$('[data-ccarq]').forEach(b => { b.onclick = async () => {
     const w = window.open('', '_blank');
     try { const r = await api('cc_arquivo', { id: b.dataset.ccarq }), bin = atob(r.b64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);

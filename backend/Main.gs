@@ -50,6 +50,15 @@ const ROTAS = {
   forn_ciente: { pub: true, fn: fornRota_ },
   forn_arquivo: { pub: true, fn: fornRota_ },
   forn_link: { obra: true, perm: ['compras_cotar', 'compras_liberar', 'financeiro'], fn: fornLink_ },
+  // empreiteiro pelo link (proposta) e assinatura eletrônica de quem é de fora (sem login)
+  emp_prop_dados: { pub: true, fn: empPropRota_ },
+  emp_prop_enviar: { pub: true, fn: empPropRota_ },
+  emp_prop_recusar: { pub: true, fn: empPropRota_ },
+  ass_ext_dados: { pub: true, fn: assExtRota_ },
+  ass_ext_pdf: { pub: true, fn: assExtRota_ },
+  ass_ext_assinar: { pub: true, fn: assExtRota_ },
+  ass_ext_recusar: { pub: true, fn: assExtRota_ },
+  ass_verificar: { pub: true, fn: assExtRota_ },
   sessao: { fn: (q, ctx) => sessaoDe_(ctx.u) },
   trocarSenha: { lock: true, fn: trocarSenha_ },
   notificacoes: { fn: notificacoes_ },
@@ -142,6 +151,43 @@ const ROTAS = {
   contrato_rt_remover: { obra: true, perm: 'contrato_gerir', lock: true, fn: ctrRtRemover_ },
   contrato_rt_ver: { obra: true, perm: ['contrato_ver', 'contrato_gerir'], fn: ctrRtVer_ },
   contrato_anexo_ver: { obra: true, perm: ['contrato_ver', 'contrato_gerir'], fn: ctrAnexoVer_ },
+  // contratações (concorrência de empreiteiros) e assinaturas: a permissão é conferida dentro (obra OU setor de empreiteiros)
+  ctc_listar: { obra: true, fn: ctcListar_ },
+  ctc_detalhe: { obra: true, fn: ctcDetalhe_ },
+  ctc_salvar: { obra: true, lock: true, fn: ctcSalvar_ },
+  ctc_do_orcamento: { obra: true, fn: ctcDoOrcamento_ },
+  ctc_convidar: { obra: true, lock: true, fn: ctcConvidar_ },
+  ctc_link: { obra: true, fn: ctcLinkProp_ },
+  ctc_lancar: { obra: true, lock: true, fn: ctcLancar_ },
+  ctc_desistir: { obra: true, lock: true, fn: ctcDesistir_ },
+  ctc_prop_arquivo: { obra: true, fn: ctcPropArquivo_ },
+  ctc_enviar_cliente: { obra: true, lock: true, fn: ctcEnviarCliente_ },
+  ctc_recolher: { obra: true, lock: true, fn: ctcRecolher_ },
+  ctc_aprovar: { obra: true, lock: true, fn: ctcAprovar_ },
+  ctc_cancelar: { obra: true, lock: true, fn: ctcCancelar_ },
+  ctc_gerar_contrato: { obra: true, lock: true, fn: ctcGerarContrato_ },
+  ass_criar: { obra: true, lock: true, fn: assCriar_ },
+  ass_detalhe: { obra: true, fn: assDetalhe_ },
+  ass_listar: { obra: true, fn: assListar_ },
+  ass_doc: { obra: true, fn: assDocApp_ },
+  ass_assinar: { obra: true, lock: true, fn: assAssinarApp_ },
+  ass_link: { obra: true, fn: assLinkParte_ },
+  ass_cancelar: { obra: true, lock: true, fn: assCancelar_ },
+  ass_final: { obra: true, lock: true, fn: assFinal_ },
+  ass_minhas: { fn: assMinhas_ },
+  emp_ligar_obra: { obra: true, lock: true, fn: empLigarObra_ },
+  // cadastro único de empreiteiros (sem obra: acesso pelo cadastro do usuário · Ver | Gerir)
+  emp_lista: { emp: 'Ver', fn: empLista_ },
+  emp_ficha: { emp: 'Ver', fn: empFicha_ },
+  emp_relatorio: { emp: 'Ver', fn: empRelatorio_ },
+  emp_doc_ver: { emp: 'Ver', fn: empDocVer_ },
+  emp_salvar: { emp: 'Gerir', lock: true, fn: empSalvar_ },
+  emp_func_salvar: { emp: 'Gerir', lock: true, fn: empFuncSalvar_ },
+  emp_doc_salvar: { emp: 'Gerir', lock: true, fn: empDocSalvar_ },
+  emp_doc_remover: { emp: 'Gerir', lock: true, fn: empDocRemover_ },
+  emp_importar_prever: { emp: 'Gerir', fn: empImportarPrever_ },
+  emp_importar: { emp: 'Gerir', lock: true, fn: empImportar_ },
+  emp_escolha: { fn: empEscolha_ },
   orc_dados: { obra: true, perm: ['orc_ver', 'orc_gerir'], fn: orcDados_ },
   orc_para_contrato: { obra: true, perm: 'contrato_gerir', fn: orcParaContrato_ },
   base_para_contrato: { obra: true, perm: 'contrato_gerir', fn: baseParaContrato_ },
@@ -246,6 +292,15 @@ const ROTAS = {
   cli_compra_autorizar: { cli: 'compras', lock: true, fn: cliCompraAutorizar_ },
   cli_compra_recusar: { cli: 'compras', lock: true, fn: cliCompraRecusar_ },
   cli_med_pdf: { cli: 'financeiro', fn: cliMedPdf_ },
+  cli_contratacoes: { cli: 'contratacoes', fn: cliCtcListar_ },
+  cli_contratacao: { cli: 'contratacoes', fn: cliCtc_ },
+  cli_ctc_aprovar: { cli: 'contratacoes', lock: true, fn: cliCtcAprovar_ },
+  cli_ctc_ajuste: { cli: 'contratacoes', lock: true, fn: cliCtcAjuste_ },
+  cli_assinaturas: { cli: 'obra', fn: cliAssListar_ },
+  cli_assinatura: { cli: 'obra', fn: cliAss_ },
+  cli_ass_pdf: { cli: 'obra', fn: cliAssPdf_ },
+  cli_ass_assinar: { cli: 'obra', lock: true, fn: cliAssAssinar_ },
+  cli_ass_recusar: { cli: 'obra', lock: true, fn: cliAssRecusar_ },
   cli_documentos: { cli: 'documentos', fn: cliDocumentos_ },
   cli_doc_arquivo: { cli: 'documentos', fn: cliDocArquivo_ },
   cli_emp_foto: { cli: 'obra', fn: cliEmpFoto_ },
@@ -290,6 +345,7 @@ function rota_(q) {
   if (r.admin && !ctx.admin) throw new Error('Apenas administradores.');
   if (r.base) exigirBase_(ctx, r.base);
   if (r.topo) exigirTopo_(ctx, r.topo);
+  if (r.emp) exigirEmp_(ctx, r.emp);
   if (r.obra) abrirObra_(ctx, q.obra);
   if (r.perm) exigir_(ctx, r.perm);
   TEMPO_.auth = Date.now() - t0;
@@ -432,7 +488,7 @@ function login_(q) {
     throw new Error('Usuário ou senha incorretos.');
   }
   cache.remove(kf);
-  try { atualizarPerfisFvs_(); atualizarPerfisMed_(); atualizarPerfisCtr_(); atualizarPerfisOrc_(); } catch (e) { /* o ajuste de perfis roda de novo no próximo acesso */ }
+  try { atualizarPerfisFvs_(); atualizarPerfisMed_(); atualizarPerfisCtr_(); atualizarPerfisOrc_(); atualizarPerfisEmp_(); } catch (e) { /* o ajuste de perfis roda de novo no próximo acesso */ }
   u.ultimo_acesso = new Date();
   T.update(u);
   return Object.assign({ token: token_(u) }, sessaoDe_(u));
@@ -445,7 +501,7 @@ function sessaoDe_(u) {
     .map(o => ({ id: String(o.id), sigla: o.sigla, nome: o.nome, ativa: sim_(o.ativa), permissoes: permsDe_(u, o.id) }))
     .filter(o => o.permissoes);
   return {
-    usuario: { id: String(u.id), nome: u.nome, login: u.login, email: u.email, admin: admin, trocar_senha: sim_(u.trocar_senha), orcamentos: nivelBase_(u), topografia: nivelTopo_(u) },
+    usuario: { id: String(u.id), nome: u.nome, login: u.login, email: u.email, admin: admin, trocar_senha: sim_(u.trocar_senha), orcamentos: nivelBase_(u), topografia: nivelTopo_(u), empreiteiros: nivelEmp_(u) },
     obras: obras,
     permissoes: PERMISSOES
   };

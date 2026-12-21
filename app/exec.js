@@ -847,7 +847,7 @@ async function vEquipes() {
   titulo('Empreiteiros e equipes');
   const D = await carregarExec(true);
   const tel = t => String(t || '').replace(/\D/g, '');
-  view(`<div class="cab"><h2>${plural(D.equipes.length, 'cadastro', 'cadastros')}</h2><button class="btn" id="novaEq">${ic('plus')} Novo empreiteiro / equipe</button></div>
+  view(`<div class="cab"><h2>${plural(D.equipes.length, 'cadastro', 'cadastros')}</h2><span class="acoes"><button class="btn sec" id="eqCad">${ic('users')} Do cadastro único</button><button class="btn" id="novaEq">${ic('plus')} Novo empreiteiro / equipe</button></span></div>
     <div class="eq-lista">${D.equipes.map(q => `<div class="card eq-card ${ativo(q, 'ativa') ? '' : 'inativo'}" data-q="${esc(q.codigo)}">
       <div class="eq-t"><span class="eq-av">${esc((q.empresa || q.nome || '?').trim().charAt(0).toUpperCase())}</span><div><b>${esc(q.empresa || q.nome)}</b>${q.empresa ? `<small>${esc(q.nome)}</small>` : ''}</div>${ativo(q, 'ativa') ? '' : '<span class="badge b-canc">inativo</span>'}</div>
       <dl class="kv">${q.responsavel ? `<dt>Responsável</dt><dd>${esc(q.responsavel)}</dd>` : ''}${q.telefone ? `<dt>Telefone</dt><dd><a href="tel:${esc(tel(q.telefone))}">${esc(q.telefone)}</a></dd>` : ''}${q.email ? `<dt>E-mail</dt><dd><a href="mailto:${esc(q.email)}">${esc(q.email)}</a></dd>` : ''}${q.documento ? `<dt>CNPJ / CPF</dt><dd>${esc(q.documento)}</dd>` : ''}
@@ -855,6 +855,22 @@ async function vEquipes() {
         <dt>Frentes</dt><dd>${(D.etapas || []).filter(e => e.empreiteiro === q.codigo).map(e => esc(e.nome)).join(', ') || '—'}</dd></dl></div>`).join('') || '<div class="card vazio"><p>Nenhum cadastro. Cadastre os empreiteiros e as equipes que trabalham na obra (ex: Alas &amp; Cia · Equipe Pavimentação · 8 pessoas).</p></div>'}</div>
     <small>No diário, o encarregado marca qual equipe trabalhou em cada etapa. O empreiteiro de cada frente é escolhido na própria etapa, e é por ele que as medições são montadas.</small>`);
   $('#novaEq').onclick = () => mEquipe(null, vEquipes);
+  $('#eqCad').onclick = async () => {
+    try {
+      const r = await api('emp_escolha'), ja = new Set(D.equipes.map(q => q.emp_central).filter(Boolean));
+      const L = r.empreiteiros.filter(e => !ja.has(e.codigo));
+      if (!L.length) return toast(r.empreiteiros.length ? 'Todos do cadastro único já estão nesta obra.' : 'O cadastro único de empreiteiros está vazio.', 1);
+      modal('Trazer do cadastro único', `<p class="xmini" style="margin-top:0">O empreiteiro entra nesta obra com os dados do cadastro da empresa (documentos e funcionários ficam lá, em um lugar só).</p>
+        <div class="xpick">${L.map(e => `<label><input type="radio" name="e" value="${esc(e.codigo)}"><span><b>${esc(e.nome)}</b><small>${esc([e.doc, e.especialidades].filter(Boolean).join(' · '))}</small></span>${epSit(e.situacao)}</label>`).join('')}</div>
+        ${D.equipes.some(q => !q.emp_central) ? `<label style="margin-top:10px">Ligar a uma equipe que já existe nesta obra (opcional)<select name="eq"><option value="">Não, criar como novo nesta obra</option>${D.equipes.filter(q => !q.emp_central).map(q => `<option value="${esc(q.codigo)}">${esc(q.empresa || q.nome)}</option>`).join('')}</select></label>` : ''}`,
+      { ok: 'Trazer', larga: true, onOk: async f => {
+        const v = (f.querySelector('input[name=e]:checked') || {}).value;
+        if (!v) throw new Error('Escolha o empreiteiro.');
+        toast((await api('emp_ligar_obra', { empreiteiro: v, equipe: f.eq ? f.eq.value : '' })).msg);
+        setTimeout(vEquipes, 0);
+      } });
+    } catch (e) { toast(e.message, 1); }
+  };
   $$('[data-q]').forEach(el => { el.onclick = ev => { if (ev.target.closest('a')) return; mEquipe(D.equipes.find(q => q.codigo === el.dataset.q), vEquipes); }; });
 }
 function mEquipe(q, depois) {

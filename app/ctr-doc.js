@@ -124,6 +124,10 @@ function ctClausulas(d) {
     ...(d.administradora ? ['A administradora da obra, qualificada neste instrumento, representa a CONTRATANTE perante a CONTRATADA para todos os fins relacionados a este contrato, com as prerrogativas da CONTRATANTE.'] : []),
     'Integram este contrato, para todos os efeitos, a planilha de serviços (Anexo I) e os documentos nela referidos.',
     ...(d.clausulas_extra ? d.clausulas_extra.split(/\n+/).map(x => x.trim()).filter(Boolean) : [])]});
+  C.push({ t: 'DA ASSINATURA ELETRÔNICA', p: [
+    'As partes reconhecem como válida, eficaz e vinculante a assinatura deste contrato, de seus aditivos, boletins de medição e demais documentos dele decorrentes por meio eletrônico, no sistema de gestão da administradora, nos termos do art. 10, § 2º, da Medida Provisória nº 2.200-2/2001 e da Lei nº 14.063/2020, dispensada a assinatura física e o reconhecimento de firma.',
+    'Cada assinatura eletrônica registra o nome e o CPF/CNPJ do signatário, a data e a hora, o meio de acesso (login do sistema, portal do cliente ou link individual enviado ao signatário) e a impressão digital (SHA-256) do documento assinado, podendo ser conferida a qualquer tempo pelo código de verificação constante da página de assinaturas.',
+    'Admite-se também a assinatura física ou por certificado digital ICP-Brasil, sem prejuízo da validade das assinaturas eletrônicas já colhidas.'] });
   C.push({ t: 'DO FORO', p: [`Elegem as partes o foro da comarca de ${d.foro || 'Capão da Canoa/RS'} como único competente para dirimir quaisquer dúvidas oriundas deste contrato, em detrimento de qualquer outro, por mais privilegiado que seja.`]});
   return C;
 }
@@ -172,7 +176,8 @@ async function ctMinutaPdf(d) {
     });
   });
   // fechamento e assinaturas
-  if (y + 75 > BOT) nova();
+  const admNome = d.administradora ? String(d.administradora).split(',')[0].trim() : '';
+  if (y + (admNome ? 100 : 75) > BOT) nova();
   y += 4;
   txt(`${d.local_assinatura || 'Capão da Canoa/RS'}, ${d.data_assinatura ? ctDataExt(d.data_assinatura) : '____ de ______________ de ______'}.`, { gap: 12 });
   const ass = (x, nome, papel) => {
@@ -183,6 +188,7 @@ async function ctMinutaPdf(d) {
   };
   ass(ML, d.contratante_nome || 'CONTRATANTE', 'CONTRATANTE'); ass(ML + 94, nomeEmp, 'CONTRATADA');
   y += 24;
+  if (admNome && norm(admNome) !== norm(d.contratante_nome || '')) { y += 6; ass(ML, admNome, 'ADMINISTRADORA DA OBRA'); y += 24; }
   pdf.setFontSize(9); pdf.setFont('helvetica', 'normal'); pdf.text('Testemunhas:', ML, y); y += 12;
   [ML, ML + 94].forEach(x => { pdf.line(x, y, x + 76, y); pdf.text('Nome:', x, y + 4.5); pdf.text('CPF/MF nº:', x, y + 9); });
 

@@ -215,8 +215,11 @@ function mdDesenhaAcao() {
       ${['Rascunho', 'Devolvida', 'Aguardando aprovação'].includes(d.status) && (d.pode_lancar || apr) || (d.status === 'Aprovada' && apr) ? `<button class="btn perigo" id="mdCancelar">Cancelar medição</button>` : ''}
       ${!['Aprovada', 'Paga', 'Cancelada'].includes(d.status) ? `<button class="btn sec" id="mdPrev">${ic('eye')} Ver como PDF</button>` : ''}
     </div>
+    <div id="mdAss"></div>
     <details class="fv-hist"><summary>Histórico (${hist.length})</summary>${hist.map(h => `<div class="alt"><b>${esc(h.acao)}</b>${h.nota ? ': ' + esc(h.nota) : ''}<br><small>${esc(h.por)} · ${esc(fdh(h.q))}</small></div>`).join('')}</details>`;
   const lig = (id, fn) => { const b = $('#' + id); if (b) b.onclick = async e => { const bt = e.currentTarget, t = bt.innerHTML; bt.disabled = true; try { await fn(); } catch (x) { toast(x.message, 1); } if (document.body.contains(bt)) { bt.disabled = false; bt.innerHTML = t; } }; };
+  if (['Aprovada', 'Paga'].includes(d.status) && typeof sgCaixa === 'function' && apr) sgCaixa($('#mdAss'), { tipo: 'medicao', ref: d.id, titulo: 'Medição ' + (d.numero_txt || d.id) + ' · ' + (d.empreiteiro_nome || ''),
+    partes: [{ papel: 'Contratado', tipo: 'empreiteiro', nome: d.empreiteiro_nome || '', email: (d.emp && d.emp.email) || '', telefone: (d.emp && d.emp.telefone) || '' }, { papel: 'Fiscalização (Size)', tipo: 'size', nome: 'Size Engenharia' }] });
   lig('mdEnviar', async () => { toast((await api('medicao_enviar', { id: d.id })).msg); await vMedDet(d.id); });
   lig('mdAprovar', async () => {
     if (!confirm('Aprovar esta medição? Ela recebe o número, é travada e arquivada no Drive com o seu aceite (login e horário).')) return;

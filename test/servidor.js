@@ -255,6 +255,61 @@ console.log(G.rodar('criarObraAvaResidence()'));
   console.log('Portal do cliente: login cliente / Cliente#2026x (Construtora Demo · admin confere em Portal do cliente → Construtora Demo)');
 }
 
+// ---- empreiteiros: cadastro único, contratações (concorrência por link) e assinatura eletrônica (login emp / Obra#Teste26 · setor de empreiteiros) ----
+{
+  const pdfReal = t => { const c = `BT /F1 14 Tf 60 780 Td (${t}) Tj ET`, o = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 4 0 R>>>>/Contents 5 0 R>>', '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>', `<</Length ${c.length}>>stream\n${c}\nendstream`];
+    let b = '%PDF-1.4\n'; const x = []; o.forEach((v, i) => { x.push(b.length); b += `${i + 1} 0 obj\n${v}\nendobj\n`; });
+    const xr = b.length; b += `xref\n0 ${o.length + 1}\n0000000000 65535 f \n` + x.map(n => String(n).padStart(10, '0') + ' 00000 n \n').join('') + `trailer\n<</Size ${o.length + 1}/Root 1 0 R>>\nstartxref\n${xr}\n%%EOF`;
+    return { nome: t + '.pdf', mime: 'application/pdf', b64: Buffer.from(b, 'latin1').toString('base64') }; };
+  adm('admin_obra_salvar', Object.assign({}, adm('admin_dados').obras.find(o => o.id === obra), { quem_paga: 'Cliente' }));
+  const pe = adm('admin_dados').perfis.find(x => x.perfil === 'Empreiteiros');
+  adm('admin_usuario_salvar', { usuario: { nome: 'Elisa Empreiteiros', login: 'emp', ativo: true, empreiteiros: 'Gerir' }, senha: 'Obra#Teste26', acessos: [{ obra_id: obra, perfil: 'Empreiteiros', permissoes: pe.permissoes }] });
+  const se = call('login', { login: 'emp', senha: 'Obra#Teste26' });
+  const ee = call('trocarSenha', { token: se.token, atual: 'Obra#Teste26', nova: 'Obra#Teste26' }).token;
+  const E = (acao, x = {}) => call(acao, { token: ee, obra, ...x });
+  // os empreiteiros que já estavam nas obras entram no cadastro único
+  E('emp_importar', { itens: E('emp_importar_prever').itens });
+  const hidro = E('emp_salvar', { dados: { nome: 'Hidro Reparos', razao: 'Hidro Reparos e Saneamento Ltda', doc: '11444777000161', responsavel: 'Carlos Hidro', telefone: '(51) 99777-1234', email: 'propostas@hidroreparos.com.br', cidade: 'Capão da Canoa', especialidades: 'Redes de água e esgoto, reparos' } }).codigo;
+  const redes = E('emp_salvar', { dados: { nome: 'Redes do Litoral', responsavel: 'Paulo Redes', telefone: '(51) 98666-4321', email: 'redes@litoral.com.br', especialidades: 'Redes, drenagem' } }).codigo;
+  const L = E('emp_lista').empreiteiros, pav = L.find(e => /Pavi/.test(e.nome)).codigo;
+  E('emp_func_salvar', { empreiteiro: hidro, lista: [{ nome: 'João da Silva', cpf: '529.982.247-25', funcao: 'Encanador' }, { nome: 'Pedro Souza', funcao: 'Servente' }, { nome: 'Marcos Lima', funcao: 'Operador de retro' }] });
+  E('emp_func_salvar', { empreiteiro: pav, lista: [{ nome: 'Rafael Costa', funcao: 'Encarregado' }, { nome: 'Lucas Pereira', funcao: 'Rasteleiro' }] });
+  const F = E('emp_ficha', { codigo: hidro }).funcionarios, fu = n => F.find(f => f.nome === n).id;
+  const doc = (emp, tipo, emissao, validade, funcionario) => E('emp_doc_salvar', { empreiteiro: emp, tipo, funcionario, emissao: d(emissao), validade: validade == null ? '' : d(validade), arquivo: pdfReal(tipo) });
+  doc(hidro, 'Contrato social / CCMEI', -800, null); doc(hidro, 'Cartão CNPJ', -30, null); doc(hidro, 'PGR (gerenciamento de riscos)', -200, 530); doc(hidro, 'PCMSO', -350, 12); doc(hidro, 'CND federal (Receita e PGFN)', -100, 80);
+  doc(hidro, 'ASO (atestado de saúde ocupacional)', -300, 65, fu('João da Silva')); doc(hidro, 'Ficha de entrega de EPI', -20, 345, fu('João da Silva')); doc(hidro, 'Integração / NR-18', -20, 345, fu('João da Silva'));
+  doc(hidro, 'ASO (atestado de saúde ocupacional)', -370, -5, fu('Pedro Souza')); doc(hidro, 'Ficha de entrega de EPI', -20, 345, fu('Pedro Souza'));
+  const Fp = E('emp_ficha', { codigo: pav }).funcionarios;
+  ['Contrato social / CCMEI', 'Cartão CNPJ'].forEach(t => doc(pav, t, -500, null)); doc(pav, 'PGR (gerenciamento de riscos)', -100, 630); doc(pav, 'PCMSO', -100, 265);
+  Fp.forEach(f => ['ASO (atestado de saúde ocupacional)', 'Ficha de entrega de EPI', 'Integração / NR-18'].forEach(t => doc(pav, t, -60, 300, f.id)));
+  // contratação 1: com o cliente para aprovar
+  const c1 = E('ctc_salvar', { titulo: 'Reparos na rede de água · quadras 1 a 5', escopo: 'Localizar vazamentos, escavar, trocar o trecho de tubo danificado, testar e reaterrar compactando.', frente: 'Rede de Água', prazo_txt: '30 dias', prazo_resposta: d(4),
+    itens: [{ descricao: 'Reparo de tubo PEAD DN 50 (escavação, troca e reaterro)', unidade: 'un', qtd: 35 }, { descricao: 'Reparo de ramal predial', unidade: 'un', qtd: 12 }, { descricao: 'Recomposição de passeio', unidade: 'm²', qtd: 40 }, { descricao: 'Limpeza de canteiro e bota-fora', unidade: 'vb', qtd: 1, tipo: 'indireto' }] }).id;
+  const k1 = E('ctc_convidar', { id: c1, empreiteiros: [hidro, redes, pav], email: true }).links;
+  const it1 = E('ctc_detalhe', { id: c1 }).itens.map(i => i.id);
+  const env = (nome, pr, prazo, pag) => { const u = k1.find(l => l.nome === nome).url; call('emp_prop_enviar', { t: u.split('t=')[1], precos: Object.fromEntries(it1.map((x, i) => [x, pr[i]])), prazo_txt: prazo, pagamento_txt: pag }); };
+  env('Hidro Reparos', [520, 310, 85, 2400], '25 dias', 'Medição quinzenal');
+  env('Redes do Litoral', [560, 290, 95, 1800], '30 dias', 'Medição mensal');
+  const P1 = E('ctc_detalhe', { id: c1 }).propostas;
+  E('ctc_enviar_cliente', { id: c1, recomendada: P1.find(p => p.empreiteiro_nome === 'Hidro Reparos').id, nota: 'Recomendamos a Hidro: menor preço total, prazo menor e equipe já documentada.' });
+  // contratação 2: aprovada pelo cliente e pela Size, contrato gerado e mandado para assinatura (vez do cliente)
+  const c2 = E('ctc_salvar', { titulo: 'Limpeza e manutenção do canteiro', frente: 'Canteiro', prazo_txt: '3 meses', itens: [{ descricao: 'Limpeza e organização do canteiro', unidade: 'mês', qtd: 3, tipo: 'indireto' }, { descricao: 'Capina e roçada das áreas comuns', unidade: 'm²', qtd: 2500 }] }).id;
+  const k2 = E('ctc_convidar', { id: c2, empreiteiros: [hidro, redes] }).links, it2 = E('ctc_detalhe', { id: c2 }).itens.map(i => i.id);
+  call('emp_prop_enviar', { t: k2.find(l => l.nome === 'Redes do Litoral').url.split('t=')[1], precos: { [it2[0]]: 3200, [it2[1]]: 1.8 }, prazo_txt: '3 meses', pagamento_txt: 'Mensal' });
+  call('emp_prop_enviar', { t: k2.find(l => l.nome === 'Hidro Reparos').url.split('t=')[1], precos: { [it2[0]]: 3600, [it2[1]]: 2.1 }, prazo_txt: '3 meses', pagamento_txt: 'Mensal' });
+  E('ctc_enviar_cliente', { id: c2, recomendada: E('ctc_detalhe', { id: c2 }).propostas[0].id, nota: 'Menor preço.' });
+  const ct = call('trocarSenha', { token: call('login', { login: 'cliente', senha: 'Cliente#2026x' }).token, atual: 'Cliente#2026x', nova: 'Cliente#2026x' }).token;
+  const cc2 = call('cli_contratacao', { token: ct, obra, id: c2 });
+  call('cli_ctc_aprovar', { token: ct, obra, id: c2, proposta: cc2.propostas[0].id, nome: 'Carlos Cliente da Silva', concordo: true });
+  E('ctc_aprovar', { id: c2 });
+  const ctr = E('ctc_gerar_contrato', { id: c2 }).contrato;
+  const { rt_id } = adm('contrato_rt_salvar', { obra, id: ctr, tipo: 'ART', descricao: 'Manutenção do canteiro', numero: 'RS20260012345', profissional: 'Eng. Renan', registro: 'CREA-RS 000000', emissao: d(-2) });
+  adm('contrato_rt_arquivo', { obra, id: ctr, rt_id, arquivo: pdfReal('ART') });
+  E('ass_criar', { tipo: 'contrato_emp', ref: ctr, pdf: pdfReal('Contrato de manutencao do canteiro'), partes: [{ papel: 'Contratante', tipo: 'cliente', nome: 'Demo Incorporações Ltda', email: 'contato@demo.com.br' },
+    { papel: 'Contratado', tipo: 'empreiteiro', nome: 'Redes do Litoral', email: 'redes@litoral.com.br', telefone: '(51) 98666-4321' }, { papel: 'Administradora', tipo: 'size', nome: 'Size Engenharia' }] });
+  console.log('Empreiteiros: login emp / Obra#Teste26 (Elisa · setor de empreiteiros) · proposta:', k1.find(l => l.nome === 'Hidro Reparos').url.replace(/^https?:\/\/[^?]*\//, 'http://localhost:5173/'));
+}
+
 const local = u => u.replace(/^https?:\/\/[^/]+\/[^?]*/, 'http://localhost:5173/fornecedor.html');
 console.log('Portal (cotação PB-0002):', local(com('forn_link', { fornecedor: 'F003', numeros: [p2] }).url));
 console.log('Portal (compra PB-0005):', local(com('forn_link', { fornecedor: 'F001', numeros: [p5] }).url));

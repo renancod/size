@@ -337,11 +337,13 @@ const MODULOS = [
   {
     id: 'medicoes', t: 'Medições', i: 'sliders2', home: '#/med',
     desc: 'Contratos de empreiteiros (planilha, aditivos, minuta em PDF) e medições por frente de trabalho: contratado × executado × medido × pago, FVS aprovada, numeração e PDF no Drive',
-    rotas: /^#\/(med|ctr)/,
+    rotas: /^#\/(med|ctr|ctc|ass)/,
     itens: [
       { h: '#/med', t: 'Medições', i: 'sliders2', ok: () => can(['medicao_ver', 'medicao_lancar', 'medicao_aprovar']) },
       { h: '#/ctr', t: 'Contratos', i: 'file', ok: () => can(['contrato_ver', 'contrato_gerir']) },
-      { h: '#/med/empreiteiros', t: 'Empreiteiros', i: 'users', ok: () => can(['medicao_ver', 'medicao_lancar', 'medicao_aprovar', 'contrato_ver', 'contrato_gerir']) }
+      { h: '#/ctc', t: 'Contratações', i: 'send', ok: () => can(['contrato_ver', 'contrato_gerir']) || !!empNivel() },
+      { h: '#/ass', t: 'Assinaturas', i: 'pen', ok: () => can(['contrato_ver', 'contrato_gerir', 'medicao_ver', 'medicao_aprovar', 'orc_gerir']) || !!empNivel() },
+      { h: '#/med/empreiteiros', t: 'Empreiteiros da obra', i: 'users', ok: () => can(['medicao_ver', 'medicao_lancar', 'medicao_aprovar', 'contrato_ver', 'contrato_gerir']) }
     ]
   },
   {
@@ -367,6 +369,14 @@ const MODULOS = [
       { h: '#/orc/insumos', t: 'Insumos', i: 'box', ok: () => !!baseNivel() },
       { h: '#/orc/sinapi', t: 'SINAPI (Caixa)', i: 'grid2', ok: () => !!baseNivel() },
       { h: '#/orc/importar', t: 'Importar composições', i: 'upload', ok: () => baseNivel() === 'Gerir' }
+    ]
+  },
+  {
+    id: 'empreiteiros', t: 'Empreiteiros', i: 'hardhat', home: '#/emp', global: true,
+    desc: 'Cadastro único dos empreiteiros: ficha da empresa, funcionários e documentos com validade (avisa antes de vencer), obras onde trabalham e relatório de cada um',
+    rotas: /^#\/emp/,
+    itens: [
+      { h: '#/emp', t: 'Cadastro e documentos', i: 'users', ok: () => !!empNivel() }
     ]
   },
   {
@@ -507,9 +517,9 @@ function sairObra() {
   if (location.hash === '#/inicio') rotear(); else location.hash = '#/inicio';
 }
 /* telas que não dependem de obra (Início da empresa, Orçamentos, administração, conta) */
-const rotaEmpresa = h => /^(#\/?)?$|^#\/(inicio|orc|admin|conta|topo)(\/|\?|$)/.test(h);
+const rotaEmpresa = h => /^(#\/?)?$|^#\/(inicio|orc|admin|conta|topo|emp)(\/|\?|$)/.test(h);
 /* tem mais de um lugar para ir: várias obras, administração, o módulo Orçamentos ou a Topografia */
-const multiObra = () => admin() || !!baseNivel() || !!(typeof topoNivel === 'function' && topoNivel()) || (S.sess?.obras || []).filter(o => o.ativa).length > 1;
+const multiObra = () => admin() || !!baseNivel() || !!(typeof topoNivel === 'function' && topoNivel()) || !!(typeof empNivel === 'function' && empNivel()) || (S.sess?.obras || []).filter(o => o.ativa).length > 1;
 
 /* ---------- rotas ---------- */
 const ROTAS = [
@@ -755,7 +765,9 @@ function fecharModal() { const m = $('#modal'); m.classList.remove('on'); m.inne
 /* ---------- notificações: o que cada perfil tem para fazer, em todas as obras ---------- */
 const ETAPA_NOTIF = {
   cli_compra: ['Compra para autorizar', 'cart'], cli_orc: ['Orçamento', 'file'], cli_doc: ['Documento novo', 'book'], cli_diario: ['Diário de obra', 'camera'],
-  cli_fvs: ['Qualidade', 'check'], cli_med: ['Medição', 'money'], cli_obra: ['Obra', 'building'],
+  cli_fvs: ['Qualidade', 'check'], cli_med: ['Medição', 'money'], cli_obra: ['Obra', 'building'], cli_ctc: ['Contratação para aprovar', 'send'], cli_ass: ['Documento para assinar', 'pen'],
+  emp_vencido: ['Documento vencido', 'alert'], emp_vence: ['Documento vencendo', 'clock'], emp_falta: ['Documento faltando', 'alert'], ctc_proposta: ['Proposta de empreiteiro', 'send'], ctc_cliente: ['Contratação', 'check'],
+  ctr_vence: ['Contrato vencendo', 'clock'], ass_size: ['Sua vez de assinar', 'pen'], ass_recusa: ['Assinatura recusada', 'alert'], ass_ok: ['Documento assinado', 'check'],
   autorizar: ['Requisição para autorizar', 'check'], cliente: ['Esperando o cliente', 'clock'], cli_ok: ['Cliente autorizou', 'check'], cli_recusa: ['Cliente não autorizou', 'alert'],
   cotar: ['Para cotar', 'cart'], definir: ['Orçamentos recebidos', 'file'], aprovar: ['Aprovar compra', 'check'], liberar: ['Liberar entrega', 'truck'],
   receber: ['Receber material', 'box'], entrega: ['Previsão de entrega', 'truck'], pagar: ['Pagamentos', 'money'], nf: ['Aguardando nota fiscal', 'file'],
@@ -1728,7 +1740,7 @@ async function vUsuarios() {
   titulo('Usuários e acessos');
   const A = await adm(true);
   const resumo = u => sim(u.admin) ? 'Administrador' : [...A.acessos.filter(a => a.usuario_id === u.id).map(a => `${A.obras.find(o => o.id === a.obra_id)?.sigla || a.obra}: ${a.perfil}`),
-    ...(u.orcamentos ? ['Orçamentos: ' + u.orcamentos] : []), ...(u.topografia ? ['Topografia: ' + u.topografia] : [])].join(' · ') || 'sem acesso';
+    ...(u.orcamentos ? ['Orçamentos: ' + u.orcamentos] : []), ...(u.topografia ? ['Topografia: ' + u.topografia] : []), ...(u.empreiteiros ? ['Empreiteiros: ' + u.empreiteiros] : [])].join(' · ') || 'sem acesso';
   view(`<div class="cab"><h2>${plural(A.usuarios.length, 'usuário', 'usuários')}</h2><button class="btn" id="novo">${ic('plus')} Novo usuário</button></div>
     <div class="busca">${ic('search')}<input type="search" id="busca" placeholder="Buscar…"></div>
     <div class="card" style="padding:4px 14px" id="lst"></div>`);
@@ -1759,6 +1771,8 @@ function mUsuario(u) {
       .map(([v, t]) => `<option value="${v}" ${(u?.orcamentos || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
     <label>Topografia (demandas, agenda e diário do topógrafo; não depende de obra)<select name="topografia">${[['', 'Sem acesso'], ['Topógrafo', 'Topógrafo: recebe as demandas e lança o dia'], ['Gerir', 'Gerir: abre demandas, vê a agenda e a produção da equipe']]
       .map(([v, t]) => `<option value="${v}" ${(u?.topografia || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    <label>Empreiteiros (cadastro único, funcionários, documentos e contratações; não depende de obra)<select name="empreiteiros">${[['', 'Sem acesso'], ['Ver', 'Ver: consulta cadastro, documentos e relatórios'], ['Gerir', 'Gerir: cadastra, guarda documentos e conduz as contratações']]
+      .map(([v, t]) => `<option value="${v}" ${(u?.empreiteiros || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
     <div id="acessos"><h3>Acesso por obra</h3>${A.obras.filter(o => sim(o.ativa) || ac(o.id)).map(o => {
       // obra desativada só aparece para quem já tem acesso a ela (senão o acesso sumiria ao salvar)
       const a = ac(o.id), lista = a ? a.permissoes : [];
@@ -1770,7 +1784,7 @@ function mUsuario(u) {
     larga: true, ok: 'Salvar',
     onOk: async f => {
       const acessos = $$('.acesso', f).map(el => ({ obra_id: el.dataset.obra, perfil: $('.perfil', el).value, permissoes: $$('.perms input:checked', el).map(x => x.value) })).filter(a => a.permissoes.length);
-      const r = await api('admin_usuario_salvar', { usuario: { id: u?.id, nome: f.nome.value, login: f.login.value, email: f.email.value, telefone: f.telefone.value, admin: f.admin.checked, ativo: f.ativo.checked, orcamentos: f.orcamentos.value, topografia: f.topografia.value }, senha: f.senha?.value, acessos });
+      const r = await api('admin_usuario_salvar', { usuario: { id: u?.id, nome: f.nome.value, login: f.login.value, email: f.email.value, telefone: f.telefone.value, admin: f.admin.checked, ativo: f.ativo.checked, orcamentos: f.orcamentos.value, topografia: f.topografia.value, empreiteiros: f.empreiteiros.value }, senha: f.senha?.value, acessos });
       toast(r.msg);
       if (u && u.id === S.sess.usuario.id) await recarregarSessao();
       await vUsuarios();
@@ -1820,13 +1834,14 @@ async function vObras() {
   const A = await adm(true);
   view(`<div class="cab"><h2>${plural(A.obras.length, 'obra', 'obras')}</h2><button class="btn" id="nova">${ic('plus')} Nova obra</button></div>
     <div class="card" style="padding:4px 14px">${A.obras.map(o => `<div class="arq"><span class="nome"><b>${esc(o.nome)}</b> <span class="tipo">${esc(o.sigla)}</span>${sim(o.ativa) ? '' : ' <span class="badge b-canc">desativada</span>'}<br>
-      <small>${esc(o.endereco || 'sem endereço')} · criada ${fd(o.criada_em)}${o.email_financeiro ? ' · financeiro: ' + esc(o.email_financeiro) : ''}</small><br><small><a href="${esc(o.planilha_url)}" target="_blank" rel="noopener">Planilha</a> · <a href="${esc(o.pasta_url)}" target="_blank" rel="noopener">Pasta no Drive</a></small></span>
+      <small>${esc(o.endereco || 'sem endereço')} · criada ${fd(o.criada_em)}${o.email_financeiro ? ' · financeiro: ' + esc(o.email_financeiro) : ''} · paga: ${o.quem_paga === 'Cliente' ? 'cliente' : 'Size'}</small><br><small><a href="${esc(o.planilha_url)}" target="_blank" rel="noopener">Planilha</a> · <a href="${esc(o.pasta_url)}" target="_blank" rel="noopener">Pasta no Drive</a></small></span>
       <button class="btn sec peq" data-o="${esc(o.id)}">Editar</button></div>`).join('') || '<p class="vazio">Nenhuma obra. Crie a primeira.</p>'}</div>
     <p><small>Planilha central: <a href="${esc(A.central_url)}" target="_blank" rel="noopener">Size · Cadastros</a></small></p>`);
   $('#nova').onclick = () => { modal('Nova obra', `<label>Nome da obra<input name="nome" required placeholder="ex: Residencial Prime Beach"></label>
     <label>Sigla (2 a 5 letras)<input name="sigla" required maxlength="5" style="text-transform:uppercase" placeholder="ex: PB"></label><small>Os pedidos da obra ficam numerados com a sigla: PB-0001, PB-0002…</small>
     <label>Endereço (vai nos e-mails aos fornecedores)<input name="endereco"></label>
     <label>E-mail do financeiro desta obra <small>(opcional — recebe os avisos de pagamento)</small><input name="email_financeiro" placeholder="financeiro@…"></label>
+    <label>Quem paga a obra <small>(Cliente: contratações e medições vão para o portal/financeiro do cliente)</small><select name="quem_paga"><option value="Size">Size (financeiro da Size)</option><option value="Cliente">Cliente (financeiro do cliente)</option></select></label>
     <h3 style="margin:8px 0 0">Localização <small>(busque o endereço ou toque no mapa)</small></h3>${mapaLocalHtml('', '')}
     <label>Contrato assinado com o cliente <small>(PDF · pode anexar depois em Orçamento da obra → Contratos; sem ele o diário de obra não abre)</small><input type="file" name="contrato" accept="application/pdf,image/*"></label>
     <label>Frentes gerais da obra <small>(uma por linha · ex: Rede de Esgoto, Rede de Água, Pavimentação)</small><textarea name="frentes" rows="5" placeholder="Rede de Esgoto&#10;Rede de Água&#10;Drenagem pluvial&#10;Pavimentação">${esc((A.frentes_padrao || []).join('\n'))}</textarea></label>
@@ -1835,7 +1850,7 @@ async function vObras() {
     ok: 'Criar obra', larga: true,
     onOk: async f => {
       const contrato = await lerArquivo(f.contrato);
-      const r = await api('admin_obra_criar', { nome: f.nome.value, sigla: f.sigla.value, endereco: f.endereco.value, email_financeiro: f.email_financeiro.value, lat: f.lat.value, lng: f.lng.value, frentes: f.frentes.value.split(/\r?\n|;/).map(s => s.trim()).filter(Boolean), contrato });
+      const r = await api('admin_obra_criar', { nome: f.nome.value, quem_paga: f.quem_paga.value, sigla: f.sigla.value, endereco: f.endereco.value, email_financeiro: f.email_financeiro.value, lat: f.lat.value, lng: f.lng.value, frentes: f.frentes.value.split(/\r?\n|;/).map(s => s.trim()).filter(Boolean), contrato });
       toast(r.msg);
       await recarregarSessao();
       if (!S.obraId || confirm('Obra criada. Abrir agora para montar o orçamento?')) { await trocarObra(r.id); location.hash = '#/obra/orcamento'; } else vObras();
@@ -1846,6 +1861,7 @@ async function vObras() {
       const o = A.obras.find(x => x.id === b.dataset.o);
       modal('Editar obra', `<label>Nome<input name="nome" required value="${esc(o.nome)}"></label><label>Endereço<input name="endereco" value="${esc(o.endereco || '')}"></label>
         <label>E-mail do financeiro desta obra <small>(se vazio, usa o geral das Configurações)</small><input name="email_financeiro" value="${esc(o.email_financeiro || '')}" placeholder="financeiro@…"></label>
+        <label>Quem paga a obra <small>(Cliente: contratações e medições vão para o portal/financeiro do cliente)</small><select name="quem_paga"><option value="Size"${o.quem_paga !== 'Cliente' ? ' selected' : ''}>Size (financeiro da Size)</option><option value="Cliente"${o.quem_paga === 'Cliente' ? ' selected' : ''}>Cliente (financeiro do cliente)</option></select></label>
         <small>Quem tem o perfil Financeiro nesta obra (em Usuários e acessos) também recebe os avisos no e-mail do cadastro dele e as notificações no app.</small>
         <h3 style="margin:8px 0 0">Localização <small>(mapa do Início e clima do diário de obra)</small></h3>
         ${mapaLocalHtml(o.lat, o.lng)}
@@ -1854,7 +1870,7 @@ async function vObras() {
         <small>Os feriados nacionais (inclusive Carnaval, Sexta-feira Santa e Corpus Christi) já são considerados.</small>
         <label class="ck"><input type="checkbox" name="ativa" ${sim(o.ativa) ? 'checked' : ''}> Obra ativa (desativada some para quem não é admin)</label>
         <div class="ob-excluir"><button type="button" class="btn perigo peq" id="obExcluir">${ic('x')} Excluir obra</button><small>Tira a obra do sistema. A pasta com a planilha e os arquivos vai para "Obras excluídas" no Drive (nada é apagado).</small></div>`, {
-        ok: 'Salvar', larga: true, onOk: async f => { toast((await api('admin_obra_salvar', { id: o.id, nome: f.nome.value, endereco: f.endereco.value, email_financeiro: f.email_financeiro.value, lat: f.lat.value.replace(',', '.'), lng: f.lng.value.replace(',', '.'), feriados: f.feriados.value, ativa: f.ativa.checked })).msg); await recarregarSessao(); vObras(); }
+        ok: 'Salvar', larga: true, onOk: async f => { toast((await api('admin_obra_salvar', { id: o.id, nome: f.nome.value, quem_paga: f.quem_paga.value, endereco: f.endereco.value, email_financeiro: f.email_financeiro.value, lat: f.lat.value.replace(',', '.'), lng: f.lng.value.replace(',', '.'), feriados: f.feriados.value, ativa: f.ativa.checked })).msg); await recarregarSessao(); vObras(); }
       });
       mapaLocal($('#modal .ml'), $('#modal form'));
       $('#obExcluir').onclick = () => modal(`Excluir a obra ${esc(o.nome)}`, `<div class="aviso erro">A obra sai da lista, do menu e dos acessos de todo mundo. Pedidos, diários, contratos e medições dela deixam de aparecer no app.

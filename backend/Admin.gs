@@ -37,6 +37,7 @@ function adminDados_(q, ctx) {
   atualizarPerfisFvs_();
   atualizarPerfisMed_();
   atualizarPerfisCtr_();
+  atualizarPerfisEmp_();
   garantirGatilhos_();
   garantirBackup_();
   return {
@@ -86,6 +87,7 @@ function adminUsuarioSalvar_(q, ctx) {
   u.ativo = sim_(d.ativo) ? 'Sim' : 'Não';
   if (d.orcamentos !== undefined) u.orcamentos = BASE_NIVEIS.indexOf(d.orcamentos) >= 0 ? d.orcamentos : '';
   if (d.topografia !== undefined) u.topografia = TOPO_NIVEIS.indexOf(d.topografia) >= 0 ? d.topografia : '';
+  if (d.empreiteiros !== undefined) u.empreiteiros = EMP_NIVEIS.indexOf(d.empreiteiros) >= 0 ? d.empreiteiros : '';
   if (novo) U.insert(u); else U.update(u);
 
   if (q.acessos) {
@@ -118,6 +120,7 @@ function adminObraCriar_(q, ctx) {
   obraLocal_({}, q);                   // localização inválida: erro antes de criar planilha e pasta
   const o = criarObra_(q.nome, q.sigla, q.endereco, frentes);
   if (q.email_financeiro) o.email_financeiro = String(q.email_financeiro).trim();
+  o.quem_paga = norm_(q.quem_paga) === 'cliente' ? 'Cliente' : 'Size';
   obraLocal_(o, q);
   central_('Obras').update(o);
   // contrato assinado com o cliente (opcional aqui): sem ele a obra fica aguardando contrato e o diário de obra não abre
@@ -142,6 +145,7 @@ function adminObraSalvar_(q, ctx) {
   o.nome = nome;
   o.endereco = String(q.endereco || '').trim();
   o.email_financeiro = String(q.email_financeiro || '').trim();
+  if (q.quem_paga !== undefined) o.quem_paga = norm_(q.quem_paga) === 'cliente' ? 'Cliente' : 'Size';
   obraLocal_(o, q);
   if (q.feriados !== undefined) o.feriados = String(q.feriados || '').trim();
   o.ativa = sim_(q.ativa) ? 'Sim' : 'Não';

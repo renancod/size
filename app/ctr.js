@@ -443,9 +443,18 @@ function ctAcoes(d) {
       ${ger && ['Encerrado', 'Rescindido', 'Cancelado'].includes(d.status) ? `<button class="btn sec" id="ctReabrir">Reabrir</button>` : ''}
     </div>
     <small>${d.minuta_em ? `Minuta guardada no Drive em ${esc(fdh(d.minuta_em))}.` : 'A minuta é guardada no Drive (pasta Contratos) ao ativar o contrato e a cada vez que for baixada.'}</small>
-    ${d.status === 'Rascunho' ? `<div class="aviso ${d.tem_pdf ? 'ok' : 'warn'}">${d.tem_pdf ? ic('check') + ' Contrato assinado anexado: pode ativar.' : ic('alert') + ' Caminho: baixe a minuta → colha as assinaturas → <b>anexe o contrato assinado</b> → ative. Só o contrato assinado libera as frentes de trabalho.'}</div>` : ''}
+    ${d.status === 'Rascunho' ? `<div class="aviso ${d.tem_pdf ? 'ok' : 'warn'}">${d.tem_pdf ? ic('check') + ' Contrato assinado anexado: pode ativar.' : ic('alert') + ' Caminho mais simples: <b>Enviar para assinatura</b> (abaixo): com as assinaturas de todos o contrato fica vigente sozinho. Ou baixe a minuta, colha as assinaturas no papel, anexe o assinado e ative.'}</div>` : ''}
     ${d.status === 'Vigente' ? '<small>Contrato vigente: pode ser escolhido nas frentes de trabalho do empreiteiro. Alterações exigem motivo e ficam no histórico.</small>' : ''}
+    <div id="ctAss"></div>
     <details class="fv-hist"><summary>Histórico (${hist.length})</summary>${hist.map(h => `<div class="alt"><b>${esc(h.acao)}</b>${h.nota ? ': ' + esc(h.nota) : ''}<br><small>${esc(h.por)} · ${esc(fdh(h.q))}</small></div>`).join('')}</details>`;
+  if (typeof sgCaixa === 'function') {
+    const cli = d.contratante_nome && !/size/i.test(d.contratante_nome);
+    sgCaixa($('#ctAss'), { tipo: 'contrato_emp', ref: d.id, titulo: 'Contrato ' + d.rotulo + ' · ' + (d.emp.empresa || d.emp.nome), pdf: () => ctMinutaPdf(d),
+      bloqueio: !ger ? 'Só quem gerencia contratos manda para assinatura.' : bloq ? motivoBloq : '', soExistente: d.status !== 'Rascunho',
+      partes: [...(cli ? [{ papel: 'Contratante', tipo: 'cliente', nome: d.contratante_nome }] : []),
+        { papel: 'Contratado', tipo: 'empreiteiro', nome: d.emp.empresa || d.emp.nome, email: d.emp.email || '', telefone: d.emp.telefone || '' },
+        { papel: cli ? 'Administradora' : 'Contratante', tipo: 'size', nome: 'Size Engenharia' }] });
+  }
   const lig = (id, fn) => { const b = $('#' + id); if (b) b.onclick = async e => { const bt = e.currentTarget, t = bt.innerHTML; bt.disabled = true; try { await fn(); } catch (x) { toast(x.message, 1); } if (document.body.contains(bt)) { bt.disabled = false; bt.innerHTML = t; } }; };
   const op = async (acao, motivo) => { toast((await api('contrato_status', { id: d.id, op: acao, motivo })).msg); await vCtrDet(d.id); };
   const pedeMotivo = (tit, acao, rot) => modal(tit, `<label>${rot}<textarea name="motivo" required minlength="5" rows="3"></textarea></label>`, { ok: 'Confirmar', onOk: f => op(acao, f.motivo.value) });

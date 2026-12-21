@@ -90,7 +90,7 @@ test('administrador: lista, endereço único e publicação exige a chave do Git
   const t = preparar();
   const A = t.adm('cli_admin');
   assert.equal(A.clientes[0].usuarios[0].login, 'dono.ava');
-  assert.deepEqual(A.clientes[0].empreendimentos[0].modulos, ['cronograma', 'diario', 'fvs', 'financeiro', 'documentos']);   // cadastro antigo (uma obra) vira o 1º empreendimento
+  assert.deepEqual(A.clientes[0].empreendimentos[0].modulos, ['cronograma', 'diario', 'fvs', 'financeiro', 'documentos', 'contratacoes']);   // cadastro antigo (uma obra) vira o 1º empreendimento
   assert.equal(A.github, false);
   assert.throws(() => t.adm('cli_salvar', { cliente: { nome: 'Outro', obra_id: t.obra, modelo: 'global', cor: '#000000', slug: 'ava-residence' } }), /outro cliente/);
   const img = 'data:image/png;base64,' + Buffer.from('png').toString('base64');
