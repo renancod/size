@@ -1,5 +1,5 @@
 // Cache do app para abrir rápido e funcionar com sinal fraco na obra (os dados sempre vêm da API).
-const CACHE = 'size-v107';
+const CACHE = 'size-v108';
 const ARQUIVOS = ['./', './index.html', './style.css', './config.js', './app.js', './exec.js', './relatorio.js', './fvs.js', './med.js', './ctr.js', './ctr-doc.js', './orc.js', './relobra.js', './base.js', './prop.js', './crono.js', './sinapi.js', './empresa.js', './topo.js', './emp.js', './ctc.js','./clientes.js', './portal.js', './push.js', './sw-registro.js', './manifest.json', './icon-180.png', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './logo.png', './fornecedor.html', './forn.js', './empreiteiro.html', './assinar.html', './ext.js'];
 
 // cache: 'reload' / 'no-cache': nunca usar a cópia do navegador (o GitHub Pages manda guardar 10 min),
