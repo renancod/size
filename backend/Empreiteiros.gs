@@ -412,25 +412,64 @@ function obraPagaCliente_(o) { return norm_(o && o.quem_paga) === 'cliente'; }
 
 /* ---------- avisos do setor: documentos vencendo, vencidos e faltando ---------- */
 function empNotif_(ctx) {
-  if (!nivelEmp_(ctx.u)) return [];
-  const E = central_('Empreiteiros').all().filter(e => !/^n/i.test(String(e.ativo))), F = central_('EmpFuncionarios').all(), D = central_('EmpDocumentos').all(), itens = [];
+  // quem cuida do setor vê todos; o técnico de segurança (perfil da obra com emp_docs) vê só os das obras dele
+  const setor = !!nivelEmp_(ctx.u), obraDe = {};
+  if (!setor) {
+    const minhas = {}, nomes = {};
+    central_('Acessos').all().filter(a => String(a.usuario_id) === String(ctx.u.id) && String(a.permissoes || '').split(',').map(s => s.trim()).indexOf('emp_docs') >= 0).forEach(a => { minhas[String(a.obra_id)] = 1; });
+    central_('Obras').all().forEach(o => { if (minhas[String(o.id)] && sim_(o.ativa)) nomes[String(o.id)] = String(o.nome); });
+    central_('EmpObras').all().forEach(x => { if (nomes[String(x.obra_id)] && !obraDe[String(x.empreiteiro)]) obraDe[String(x.empreiteiro)] = { id: String(x.obra_id), nome: nomes[String(x.obra_id)] }; });
+    if (!Object.keys(obraDe).length) return [];
+  }
+  const E = central_('Empreiteiros').all().filter(e => !/^n/i.test(String(e.ativo)) && (setor || obraDe[String(e.codigo)])), F = central_('EmpFuncionarios').all(), D = central_('EmpDocumentos').all(), itens = [];
   const fn = {};
   F.forEach(f => { fn[String(f.id)] = f; });
   E.forEach(e => {
-    const qd = empQuadro_(e.codigo, F, D), rota = '#/emp/' + encodeURIComponent(e.codigo);
+    const qd = empQuadro_(e.codigo, F, D), ob = setor ? null : obraDe[String(e.codigo)], rota = ob ? '#/seg?e=' + encodeURIComponent(e.codigo) : '#/emp/' + encodeURIComponent(e.codigo), oid = ob ? ob.id : '';
     qd.atuais.forEach(d => {
       const s = empDocSit_(d);
       if (s === 'ok') return;
       const quem = d.funcionario ? (fn[String(d.funcionario)] || {}).nome || 'funcionário' : 'empresa';
       if (d.funcionario && fn[String(d.funcionario)] && /^n/i.test(String(fn[String(d.funcionario)].ativo))) return;
-      itens.push({ id: 'emp|' + d.id + '|' + s, obra: '', obra_nome: empNome_(e), numero: '', etapa: s === 'vencido' ? 'emp_vencido' : 'emp_vence', rota: rota,
+      itens.push({ id: 'emp|' + d.id + '|' + s, obra: oid, obra_nome: ob ? ob.nome : empNome_(e), numero: '', etapa: s === 'vencido' ? 'emp_vencido' : 'emp_vence', rota: rota,
         texto: (s === 'vencido' ? 'Venceu: ' : 'Vence em ' + dataTxt_(ymd_(d.validade)) + ': ') + d.tipo + ' · ' + quem, resumo: empNome_(e), situacao: '', prioridade: s === 'vencido' ? 'Alta' : '', quando: fmtVal_(d.validade) });
     });
-    if (qd.faltam.length) itens.push({ id: 'emp|falta|' + e.codigo + '|' + qd.faltam.length, obra: '', obra_nome: empNome_(e), numero: '', etapa: 'emp_falta', rota: rota,
+    if (qd.faltam.length) itens.push({ id: 'emp|falta|' + e.codigo + '|' + qd.faltam.length, obra: oid, obra_nome: ob ? ob.nome : empNome_(e), numero: '', etapa: 'emp_falta', rota: rota,
       texto: 'Faltam ' + plural_(qd.faltam.length, 'documento', 'documentos') + ': ' + qd.faltam.slice(0, 2).map(x => x.tipo + (x.funcionario ? ' (' + x.nome + ')' : '')).join('; ') + (qd.faltam.length > 2 ? '…' : ''), resumo: empNome_(e), situacao: '', prioridade: '', quando: fmtVal_(e.atualizado_em) });
   });
   return itens;
 }
+
+/* ---------- técnico de segurança da obra: só a documentação dos empreiteiros desta obra (sem contratos, valores ou dados bancários) ---------- */
+function segExigir_(ctx) {
+  if (pode_(ctx, 'emp_docs') || nivelEmp_(ctx.u) === 'Gerir') return;
+  throw new Error('Você não tem acesso à documentação dos empreiteiros desta obra.');
+}
+function segDaObra_(ctx, cod) {
+  if (!central_('EmpObras').all().some(x => String(x.empreiteiro) === String(cod) && String(x.obra_id) === String(ctx.obra.id))) throw new Error('Este empreiteiro não está nesta obra.');
+}
+function segLista_(q, ctx) {
+  segExigir_(ctx);
+  const ids = {}, F = central_('EmpFuncionarios').all(), D = central_('EmpDocumentos').all();
+  central_('EmpObras').all().forEach(x => { if (String(x.obra_id) === String(ctx.obra.id)) ids[String(x.empreiteiro)] = 1; });
+  const lista = central_('Empreiteiros').all().filter(e => ids[String(e.codigo)] && !/^n/i.test(String(e.ativo))).map(e => {
+    const qd = empQuadro_(e.codigo, F, D), funcs = F.filter(f => String(f.empreiteiro) === String(e.codigo));
+    return {
+      codigo: String(e.codigo), nome: empNome_(e), responsavel: String(e.responsavel || ''), telefone: String(e.telefone || ''),
+      situacao: qd.situacao, faltam: qd.faltam, vencidos: qd.vencidos, vencendo: qd.vencendo,
+      funcionarios: funcs.map(f => {
+        const meus = qd.atuais.filter(d => String(d.funcionario) === String(f.id)), ativo = !/^n/i.test(String(f.ativo));
+        return { id: String(f.id), nome: f.nome, cpf: String(f.cpf || ''), funcao: String(f.funcao || ''), ativo: ativo,
+          situacao: ativo ? empPior_(meus.map(empDocSit_).concat(qd.faltam.some(x => x.funcionario === String(f.id)) ? ['pendente'] : [])) : 'ok' };
+      }).sort((a, b) => (b.ativo - a.ativo) || a.nome.localeCompare(b.nome)),
+      documentos: qd.atuais.map(d => empDocPub_(d, funcs))
+    };
+  }).sort((a, b) => EMP_SIT_PESO_[b.situacao] - EMP_SIT_PESO_[a.situacao] || a.nome.localeCompare(b.nome));
+  return { empreiteiros: lista, tipos: EMP_DOC_TIPOS_, aviso_dias: EMP_AVISO_DIAS };
+}
+function segFuncSalvar_(q, ctx) { segExigir_(ctx); segDaObra_(ctx, q.empreiteiro); return empFuncSalvar_(q, ctx); }
+function segDocSalvar_(q, ctx) { segExigir_(ctx); segDaObra_(ctx, q.empreiteiro); return empDocSalvar_(q, ctx); }
+function segDocVer_(q, ctx) { segExigir_(ctx); segDaObra_(ctx, empDocAchar_(q).empreiteiro); return empDocVer_(q, ctx); }
 
 /* ---------- perfil novo nas obras: setor de empreiteiros (contratações, contratos e medições) ---------- */
 function atualizarPerfisEmp_() {
@@ -439,4 +478,12 @@ function atualizarPerfisEmp_() {
   const P = central_('Perfis');
   if (!P.all().some(p => norm_(p.perfil) === 'empreiteiros')) P.insert({ perfil: 'Empreiteiros', permissoes: 'contrato_ver,contrato_gerir,medicao_ver,exec_ver,fvs_ver,orc_ver', descricao: 'Setor de empreiteiros: concorrências, contratos, assinaturas e acompanhamento das medições' });
   C.insert({ chave: 'PERFIS_EMP_V1', valor: 'Sim', descricao: 'Ajuste automático: perfil Empreiteiros nas obras' });
+}
+/* perfil do técnico de segurança: só a documentação dos empreiteiros da obra */
+function atualizarPerfisSeg_() {
+  const C = central_('Config');
+  if (C.all().some(r => r.chave === 'PERFIS_SEG_V1')) return;
+  const P = central_('Perfis');
+  if (!P.all().some(p => norm_(p.perfil) === norm_('Segurança do trabalho'))) P.insert({ perfil: 'Segurança do trabalho', permissoes: 'emp_docs', descricao: 'Técnico de segurança: funcionários e documentos dos empreiteiros desta obra (não vê contratos nem valores)' });
+  C.insert({ chave: 'PERFIS_SEG_V1', valor: 'Sim', descricao: 'Ajuste automático: perfil Segurança do trabalho nas obras' });
 }

@@ -156,6 +156,9 @@ const admin = () => !!(S.sess && S.sess.usuario.admin);
 const baseNivel = () => (S.sess && S.sess.usuario.orcamentos) || (admin() ? 'Gerir' : '');
 const can = p => admin() || [].concat(p).some(x => S.dados && S.dados.permissoes.includes(x));
 const obraAtual = () => (S.sess?.obras || []).find(o => o.id === S.obraId);
+/* técnico de segurança: na obra só tem a documentação dos empreiteiros (página simples, sem o resto do menu) */
+const soSeg = () => !admin() && !!S.dados && S.dados.permissoes.length > 0 && S.dados.permissoes.every(p => p === 'emp_docs');
+const obraHome = () => soSeg() ? '#/seg' : '#/painel';
 /* obra desativada (só o admin abre): dá para consultar, mas não há pendências, alertas nem contadores */
 const obraInativa = () => !!obraAtual() && !obraAtual().ativa;
 const AVISO_INATIVA = '<div class="aviso warn">Obra <b>desativada</b>: dá para consultar o histórico, mas pendências, alertas e atrasos não aparecem.</div>';
@@ -324,14 +327,15 @@ const MODULOS = [
   {
     id: 'execucao', t: 'Execução', i: 'book', home: '#/exec',
     desc: 'Etapas da obra, diário de obra (RDO) com quantidades, equipes, clima e fotos, e o acompanhamento da produção',
-    rotas: /^#\/(exec|diario|diarios|fvs)/,
+    rotas: /^#\/(exec|diario|diarios|fvs|seg)/,
     itens: [
       { h: '#/exec', t: 'Painel da execução', i: 'chart', ok: () => can(['exec_ver', 'exec_planejar']), c: 'exec-alertas' },
       { h: '#/diario', t: 'Diário de obra', i: 'book', ok: () => can(['exec_lancar', 'exec_planejar']), c: 'exec-fila' },
       { h: '#/diarios', t: 'Diários (RDO)', i: 'file', ok: () => can(['exec_ver', 'exec_lancar', 'exec_planejar']), c: 'exec-revisar' },
       { h: '#/exec/relatorio', t: 'Relatórios', i: 'send', ok: () => can('exec_planejar') },
       { h: '#/fvs', t: 'FVS · Qualidade', i: 'clip', ok: () => can(['fvs_ver', 'fvs_preencher', 'fvs_aprovar']) },
-      { h: '#/exec/equipes', t: 'Equipes e empreiteiros', i: 'users', ok: () => can(['exec_lancar', 'exec_planejar']) }
+      { h: '#/exec/equipes', t: 'Equipes e empreiteiros', i: 'users', ok: () => can(['exec_lancar', 'exec_planejar']) },
+      { h: '#/seg', t: 'Documentação dos empreiteiros', i: 'shield', ok: () => can('emp_docs') }
     ]
   },
   {
@@ -396,7 +400,7 @@ const MODULOS = [
 const modOk = m => !m.itens || m.itens.some(n => n.ok());
 const NAV_GERAL = [
   { sep: 'Obra', ok: () => !!S.dados },
-  { h: '#/cad/frentes', t: 'Frentes de trabalho', i: 'grid', ok: () => !!S.dados },
+  { h: '#/cad/frentes', t: 'Frentes de trabalho', i: 'grid', ok: () => !!S.dados && !soSeg() },
   { sep: 'Administração', ok: admin },
   { h: '#/admin/usuarios', t: 'Usuários e acessos', i: 'users', ok: admin },
   { h: '#/admin/obras', t: 'Obras', i: 'building', ok: admin },
@@ -461,9 +465,10 @@ function montarMenu() {
     : `<button type="button" class="mod" data-mod="${m.id}" aria-expanded="${aberto === m.id}">${ic(m.i)}<span>${m.t}</span><span class="cont" data-c="mod-${m.id}" hidden></span>${ic('chevron')}</button>
         <div class="sub" data-sub="${m.id}" ${aberto === m.id ? '' : 'hidden'}>${m.itens.filter(n => n.ok()).map(link).join('')}</div>`;
   // dois níveis: a obra aberta (só o que depende da planilha da obra) e a empresa (orçamentos, base de preços, administração)
-  const daObra = S.dados ? MODULOS.filter(m => !m.global && modOk(m)) : [], daEmpresa = MODULOS.filter(m => m.global && modOk(m));
-  const inicio = multiObra() || !S.dados ? '#/inicio' : '#/painel';
+  const daObra = S.dados && !soSeg() ? MODULOS.filter(m => !m.global && modOk(m)) : [], daEmpresa = MODULOS.filter(m => m.global && modOk(m));
+  const inicio = multiObra() || !S.dados ? '#/inicio' : obraHome();
   $('#nav').innerHTML = `<a href="${inicio}" data-h="${inicio}">${ic('home')}<span>Início</span></a>
+    ${soSeg() ? `<div class="sep">Obra</div><a href="#/seg" data-h="#/seg">${ic('shield')}<span>Documentação</span></a>` : ''}
     ${daObra.length ? `<div class="sep">Obra</div><a href="#/painel" data-h="#/painel">${ic('grid')}<span>Painel da obra</span></a>${daObra.map(modulo).join('')}` : ''}
     ${NAV_GERAL.filter(n => n.ok() && !n.sep && !n.h.startsWith('#/admin')).map(link).join('')}
     ${daEmpresa.length || admin() ? '<div class="sep">Empresa</div>' : ''}${daEmpresa.map(modulo).join('')}
@@ -507,7 +512,7 @@ async function trocarObra(id) {
   try { await recarregarDados(); } catch (e) { toast(e.message, 1); }
   montarMenu();
   if (S.dados && !S.offline) pedidos().catch(() => {});
-  if (/^#\/(pedido\/|inicio)/.test(location.hash) || !location.hash || rotaEmpresa(location.hash)) location.hash = '#/painel';
+  if (/^#\/(pedido\/|inicio)/.test(location.hash) || !location.hash || rotaEmpresa(location.hash)) location.hash = obraHome();
   else rotear();
 }
 /* sai da obra e volta para o Início da empresa */
@@ -555,6 +560,7 @@ async function rotear() {
     location.hash = '#/inicio';
     return;
   }
+  if (soSeg() && !/^#\/(seg|conta|inicio)(\/|\?|$)/.test(h)) { location.hash = '#/seg'; return; }
   for (const [re, fn] of ROTAS) {
     const m = h.match(re);
     if (!m) continue;
@@ -690,7 +696,7 @@ async function iniciar() {
   if (S.obraId) LS.set('cs_obra', S.obraId); else LS.del('cs_obra');
   S.dados = null;
   if (S.obraId) { try { await recarregarDados(); } catch (e) { toast(e.message, 1); } }
-  if (S.obraId && /^(#\/inicio)?$/.test(location.hash)) history.replaceState(null, '', '#/painel');
+  if (S.obraId && /^(#\/inicio)?$/.test(location.hash)) history.replaceState(null, '', obraHome());
   // topógrafo sem obra liberada: abre direto na Topografia
   else if (!S.obraId && !ativas.length && !admin() && !baseNivel() && typeof topoNivel === 'function' && topoNivel() && /^(#\/?(inicio)?)?$/.test(location.hash)) history.replaceState(null, '', '#/topo');
   montarShell();

@@ -37,7 +37,7 @@ function adminDados_(q, ctx) {
   atualizarPerfisFvs_();
   atualizarPerfisMed_();
   atualizarPerfisCtr_();
-  atualizarPerfisEmp_();
+  atualizarPerfisEmp_(); atualizarPerfisSeg_();
   garantirGatilhos_();
   garantirBackup_();
   return {

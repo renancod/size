@@ -185,3 +185,39 @@ test('obra paga pela Size: aprovação só interna; empreiteiro recusa pelo link
   const ct = t.sara('ctc_gerar_contrato', { id }).contrato;
   assert.equal(t.adm('contrato_detalhe', { id: ct }).resumo.contratado, 9000);
 });
+
+test('técnico de segurança da obra: só a documentação dos empreiteiros da obra dele, sem contratos nem valores', () => {
+  const t = preparar();
+  const perfis = t.adm('admin_dados').perfis, ps = perfis.find(p => p.perfil === 'Segurança do trabalho');
+  assert.ok(ps, 'perfil Segurança do trabalho criado');
+  assert.equal(ps.permissoes, 'emp_docs');
+  t.adm('admin_usuario_salvar', { usuario: { nome: 'Tiago Técnico', login: 'tiago', ativo: true }, senha: 'Obra#Teste26', acessos: [{ obra_id: t.obra, perfil: 'Segurança do trabalho', permissoes: ps.permissoes }] });
+  const st = t.call('login', { login: 'tiago', senha: 'Obra#Teste26' });
+  const tec = (acao, d = {}) => t.call(acao, { token: st.token, obra: t.obra, ...d });
+  const naObra = t.sara('emp_salvar', { dados: { nome: 'Hidro Reparos', doc: '11444777000161' } }).codigo;
+  const fora = t.sara('emp_salvar', { dados: { nome: 'Outra Obra Ltda' } }).codigo;
+  t.sara('emp_ligar_obra', { empreiteiro: naObra });
+  // vê só quem está na obra, sem dados bancários
+  let L = tec('seg_lista').empreiteiros;
+  assert.deepEqual(L.map(e => e.codigo), [naObra]);
+  assert.equal(L[0].pix, undefined);
+  // cadastra funcionário e guarda documento só dos empreiteiros desta obra
+  tec('seg_func_salvar', { empreiteiro: naObra, nome: 'João Silva', cpf: '529.982.247-25', funcao: 'Encanador' });
+  assert.throws(() => tec('seg_func_salvar', { empreiteiro: fora, nome: 'Fulano' }), /não está nesta obra/);
+  const joao = tec('seg_lista').empreiteiros[0].funcionarios[0].id;
+  const doc = tec('seg_doc_salvar', { empreiteiro: naObra, funcionario: joao, tipo: 'ASO (atestado de saúde ocupacional)', emissao: dia(-360), validade: dia(5), arquivo: PDF }).id;
+  assert.ok(tec('seg_doc_ver', { id: doc }).b64);
+  L = tec('seg_lista').empreiteiros;
+  assert.equal(L[0].vencendo, 1);
+  // não entra no cadastro geral, relatório, contratos nem contratações
+  assert.throws(() => tec('emp_lista'), /acesso/);
+  assert.throws(() => tec('emp_relatorio', { codigo: naObra }), /acesso/);
+  assert.throws(() => tec('contrato_detalhe', { id: 'CT-001' }), /permiss/);
+  assert.throws(() => tec('ctc_listar'), /permiss/);
+  // avisos: só os empreiteiros da obra dele, abrindo a página de documentação
+  const n = tec('notificacoes').itens.filter(i => /^emp_/.test(i.etapa));
+  assert.ok(n.length >= 1);
+  assert.ok(n.every(i => i.obra === t.obra && /^#\/seg/.test(i.rota)));
+  // quem não tem o perfil não usa as rotas
+  assert.throws(() => t.cliente('seg_lista'), /./);
+});

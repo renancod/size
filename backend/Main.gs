@@ -176,6 +176,10 @@ const ROTAS = {
   ass_final: { obra: true, lock: true, fn: assFinal_ },
   ass_minhas: { fn: assMinhas_ },
   emp_ligar_obra: { obra: true, lock: true, fn: empLigarObra_ },
+  seg_lista: { obra: true, fn: segLista_ },
+  seg_func_salvar: { obra: true, lock: true, fn: segFuncSalvar_ },
+  seg_doc_salvar: { obra: true, lock: true, fn: segDocSalvar_ },
+  seg_doc_ver: { obra: true, fn: segDocVer_ },
   // cadastro único de empreiteiros (sem obra: acesso pelo cadastro do usuário · Ver | Gerir)
   emp_lista: { emp: 'Ver', fn: empLista_ },
   emp_ficha: { emp: 'Ver', fn: empFicha_ },
@@ -383,7 +387,8 @@ const PERMISSOES = {
   contrato_ver: 'Contratos: consultar (valores, planilha, saldo)',
   contrato_gerir: 'Contratos: cadastrar, editar, aditivos, ativar e arquivar o contrato assinado',
   orc_ver: 'Orçamento da obra: ver frentes gerais, quantidades, valores e o painel da obra (falta comprar, consumido)',
-  orc_gerir: 'Orçamento da obra: cadastrar frentes gerais, serviços, valores de material e mão de obra e materiais'
+  orc_gerir: 'Orçamento da obra: cadastrar frentes gerais, serviços, valores de material e mão de obra e materiais',
+  emp_docs: 'Segurança do trabalho: funcionários e documentos dos empreiteiros desta obra (sem contratos nem valores)'
 };
 const PERFIS_PADRAO = [
   ['Admin', Object.keys(PERMISSOES).join(','), 'Tudo na obra'],
@@ -488,7 +493,7 @@ function login_(q) {
     throw new Error('Usuário ou senha incorretos.');
   }
   cache.remove(kf);
-  try { atualizarPerfisFvs_(); atualizarPerfisMed_(); atualizarPerfisCtr_(); atualizarPerfisOrc_(); atualizarPerfisEmp_(); } catch (e) { /* o ajuste de perfis roda de novo no próximo acesso */ }
+  try { atualizarPerfisFvs_(); atualizarPerfisMed_(); atualizarPerfisCtr_(); atualizarPerfisOrc_(); atualizarPerfisEmp_(); atualizarPerfisSeg_(); } catch (e) { /* o ajuste de perfis roda de novo no próximo acesso */ }
   u.ultimo_acesso = new Date();
   T.update(u);
   return Object.assign({ token: token_(u) }, sessaoDe_(u));

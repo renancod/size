@@ -158,7 +158,7 @@ function epFormFunc(F, f) {
     <div class="g2"><label>Telefone<input name="telefone" inputmode="tel" value="${esc(f?.telefone || '')}"></label><label>Admissão<input type="date" name="admissao" value="${esc(f?.admissao || '')}"></label></div>
     ${f ? `<label class="ck"><input type="checkbox" name="ativo" ${f.ativo ? 'checked' : ''}> Trabalha na empresa (desmarque quando sair: os documentos dele deixam de contar)</label>` : ''}`,
   { ok: 'Salvar', onOk: async x => {
-    toast((await api('emp_func_salvar', { empreiteiro: F.codigo, id: f?.id, nome: x.nome.value, cpf: x.cpf.value, funcao: x.funcao.value, telefone: x.telefone.value, admissao: x.admissao.value, ativo: f ? x.ativo.checked : undefined })).msg);
+    toast((await api(F.api?.func || 'emp_func_salvar', { empreiteiro: F.codigo, id: f?.id, nome: x.nome.value, cpf: x.cpf.value, funcao: x.funcao.value, telefone: x.telefone.value, admissao: x.admissao.value, ativo: f ? x.ativo.checked : undefined })).msg);
     rotear();
   } });
 }
@@ -168,7 +168,7 @@ function epColar(F) {
   { ok: 'Incluir', onOk: async f => {
     const lista = f.lista.value.split(/\n/).map(l => l.split(/\t|;/).map(s => s.trim())).filter(p => p[0]).map(([nome, cpf, funcao]) => ({ nome, cpf: cpf || '', funcao: funcao || '' }));
     if (!lista.length) throw new Error('Cole pelo menos um nome.');
-    toast((await api('emp_func_salvar', { empreiteiro: F.codigo, lista })).msg);
+    toast((await api(F.api?.func || 'emp_func_salvar', { empreiteiro: F.codigo, lista })).msg);
     rotear();
   } });
 }
@@ -180,7 +180,7 @@ function epFuncionario(F, f) {
     ${docs.length ? `<div class="xitens">${docs.map(d => `<div class="xit" style="grid-template-columns:minmax(0,1fr) auto auto"><div><b>${esc(d.tipo)}</b><span class="xorc" style="color:var(--mute)">${epVal(d.validade)}${d.validade ? ' · ' + epDias(d.validade) : ''}</span></div>${epDocSit(d)}
       ${d.arquivo ? `<button type="button" class="xlink" data-ver2="${esc(d.id)}">${ic('eye')}</button>` : '<span></span>'}</div>`).join('')}</div>` : '<p class="xmini">Nenhum documento guardado.</p>'}
     ${g ? `<div class="acoes" style="margin-top:14px"><button type="button" class="btn" id="epFdoc">${ic('upload')} Guardar documento</button><button type="button" class="btn sec" id="epFed">${ic('pen')} Editar dados</button></div>` : ''}`, { semRodape: true });
-  $$('[data-ver2]').forEach(b => { b.onclick = () => epVerDoc('emp_doc_ver', { id: b.dataset.ver2 }); });
+  $$('[data-ver2]').forEach(b => { b.onclick = () => epVerDoc(F.api?.ver || 'emp_doc_ver', { id: b.dataset.ver2 }); });
   if ($('#epFdoc')) $('#epFdoc').onclick = () => epFormDoc(F, f.id);
   if ($('#epFed')) $('#epFed').onclick = () => epFormFunc(F, f);
 }
@@ -197,7 +197,7 @@ function epFormDoc(F, func) {
     <small class="xmini" id="epSug"></small>
     ${campoArquivo('arquivo', 'Arquivo (foto ou PDF)')}`,
   { ok: 'Guardar', onOk: async f => {
-    toast((await api('emp_doc_salvar', { empreiteiro: F.codigo, funcionario: func, tipo: f.tipo.value, descricao: f.descricao.value, emissao: f.emissao.value, validade: f.validade.value, arquivo: await lerArquivo(f.arquivo) })).msg);
+    toast((await api(F.api?.doc || 'emp_doc_salvar', { empreiteiro: F.codigo, funcionario: func, tipo: f.tipo.value, descricao: f.descricao.value, emissao: f.emissao.value, validade: f.validade.value, arquivo: await lerArquivo(f.arquivo) })).msg);
     rotear();
   } });
   const f = $('#modal form');
@@ -274,4 +274,49 @@ async function vEmpRel(cod, qs) {
   };
 }
 
-ROTAS.push([/^#\/emp(?:\?(.*))?$/, vEmp], [/^#\/emp\/([^/?]+)\/relatorio(?:\?(.*))?$/, vEmpRel], [/^#\/emp\/([^/?]+)(?:\?(.*))?$/, vEmpFicha]);
+/* ---------- técnico de segurança: página simples com a documentação dos empreiteiros desta obra ---------- */
+const SG_API = { func: 'seg_func_salvar', doc: 'seg_doc_salvar', ver: 'seg_doc_ver' };
+async function vSeg(qs) {
+  titulo('Documentação dos empreiteiros');
+  const R = await api('seg_lista'), L = R.empreiteiros, foco = new URLSearchParams(qs || '').get('e') || '';
+  const F = e => Object.assign({}, e, { tipos: R.tipos, nivel: 'Gerir', api: SG_API });
+  const tot = k => L.reduce((t, e) => t + (k === 'faltam' ? e.faltam.length : e[k]), 0);
+  const empDocs = e => R.tipos.filter(t => t.obr && t.esc === 'E').map(t => {
+    const d = e.documentos.find(x => !x.funcionario && x.tipo === t.tipo);
+    return `<div class="xit" style="grid-template-columns:minmax(0,1fr) auto auto"><div><b>${esc(t.tipo)}</b><span class="xorc" style="color:var(--mute)">${d ? epVal(d.validade) + (d.validade ? ' · ' + epDias(d.validade) : '') : 'não guardado'}</span></div>
+      ${d ? epDocSit(d) : '<span class="xst warn">Faltando</span>'}${d && d.arquivo ? `<button type="button" class="xlink" data-sver="${esc(d.id)}">${ic('eye')}</button>` : '<span></span>'}</div>`;
+  }).join('');
+  const bloco = e => {
+    const at = e.funcionarios.filter(f => f.ativo);
+    return `<section class="xs" id="sg-${esc(e.codigo)}"><div class="xs-h"><h2>${esc(e.nome)}</h2>${epSit(e.situacao)}<div class="xs-a">
+        <button type="button" class="btn sec" data-sfn="${esc(e.codigo)}">${ic('plus')} Funcionário</button>
+        <button type="button" class="btn" data-sdoc="${esc(e.codigo)}">${ic('upload')} Guardar documento</button></div></div>
+      <div class="xs-b">
+        ${e.responsavel || e.telefone ? `<p class="xmini" style="margin:0 0 10px">${esc(e.responsavel)}${e.telefone ? ' · ' + esc(e.telefone) : ''}</p>` : ''}
+        ${at.length ? `<div class="xt-w"><table class="xt"><thead><tr><th>Funcionário</th><th>Função</th><th>Documentos</th><th></th></tr></thead><tbody>
+          ${at.map(f => `<tr><td><b>${esc(f.nome)}</b>${f.cpf ? `<small class="nw" style="display:block;color:var(--mute)">${esc(f.cpf)}</small>` : ''}</td><td>${esc(f.funcao || '—')}</td><td>${epSit(f.situacao)}</td>
+            <td class="r"><button type="button" class="xlink" data-sf="${esc(e.codigo)}|${esc(f.id)}">Abrir</button></td></tr>`).join('')}</tbody></table></div>`
+          : epVazio('Nenhum funcionário cadastrado', 'Cadastre quem vai trabalhar na obra.')}
+        <details style="margin-top:12px"><summary class="xmini">Documentos da empresa</summary><div class="xitens" style="margin-top:8px">${empDocs(e)}</div></details>
+      </div></section>`;
+  };
+  view(`<div class="xp">${epCab(esc(obraAtual()?.nome || 'Obra'), 'Documentação dos empreiteiros', '<span>funcionários e documentos de quem trabalha nesta obra</span>', '')}
+    <div class="xm"><div><small>Empreiteiros</small><b>${L.length}</b></div><div><small>Vencidos</small><b>${tot('vencidos')}</b></div>
+      <div><small>Vencendo em ${R.aviso_dias} dias</small><b>${tot('vencendo')}</b></div><div><small>Faltando</small><b>${tot('faltam')}</b></div></div>
+    ${L.length ? L.map(bloco).join('') : epVazio('Nenhum empreiteiro nesta obra ainda', 'O setor de empreiteiros liga os empreiteiros à obra; depois eles aparecem aqui.')}</div>`);
+  const achar = c => L.find(e => e.codigo === c);
+  document.querySelectorAll('[data-sfn]').forEach(b => { b.onclick = () => epFormFunc(F(achar(b.dataset.sfn))); });
+  document.querySelectorAll('[data-sdoc]').forEach(b => { b.onclick = () => sgEscolherDoc(F(achar(b.dataset.sdoc))); });
+  document.querySelectorAll('[data-sf]').forEach(b => { b.onclick = () => { const [c, id] = b.dataset.sf.split('|'), e = F(achar(c)); epFuncionario(e, e.funcionarios.find(f => f.id === id)); }; });
+  document.querySelectorAll('[data-sver]').forEach(b => { b.onclick = () => epVerDoc('seg_doc_ver', { id: b.dataset.sver }); });
+  const alvo = foco && document.getElementById('sg-' + foco);
+  if (alvo) alvo.scrollIntoView({ block: 'start' });
+}
+/* guardar documento: primeiro diz de quem é (empresa ou um funcionário) */
+function sgEscolherDoc(F) {
+  const at = F.funcionarios.filter(f => f.ativo), falta = id => F.faltam.some(x => x.funcionario === id);
+  modal('Guardar documento · ' + esc(F.nome), `<label>De quem é o documento?<select name="quem"><option value="">Da empresa</option>${at.map(f => `<option value="${esc(f.id)}">${esc(f.nome)}${falta(f.id) ? ' · falta documento' : ''}</option>`).join('')}</select></label>`,
+    { ok: 'Continuar', onOk: async f => { const q = f.quem.value; setTimeout(() => epFormDoc(F, q), 0); } });
+}
+
+ROTAS.push([/^#\/seg(?:\?(.*))?$/, vSeg], [/^#\/emp(?:\?(.*))?$/, vEmp], [/^#\/emp\/([^/?]+)\/relatorio(?:\?(.*))?$/, vEmpRel], [/^#\/emp\/([^/?]+)(?:\?(.*))?$/, vEmpFicha]);
