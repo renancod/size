@@ -52,7 +52,8 @@ function notifMontar_(ctx) {
         if (h < 4) add('cli_ok', 'Cliente autorizou: ' + p.fornecedor + ' ' + brl_(p.valor_total) + ' — avise o fornecedor pelo WhatsApp');
         else if (h < 72) add('cli_ok', p.fornecedor + ' ainda não confirmou o pedido — ligue para ele', 'sem_resposta');
       }
-      if (sit === 'Em cotação' && orcs[p.numero] && pode('compras_definir')) add('definir', orcs[p.numero] + ' orçamento(s) recebido(s) — definir a compra');
+      if (sit === 'Em cotação' && p.devolvido_em instanceof Date && pode('compras_definir')) add('definir', 'Devolvido pelo aprovador: ' + String(p.devolvido_motivo || 'sem motivo').slice(0, 120) + ' — refazer a compra', 'dev' + Utilities.formatDate(p.devolvido_em, tz_(), 'yyyyMMddHHmm'));
+      else if (sit === 'Em cotação' && orcs[p.numero] && pode('compras_definir')) add('definir', orcs[p.numero] + ' orçamento(s) recebido(s) — definir a compra');
       if (sit === 'Aguardando aprovação' && pode('compras_aprovar')) add('aprovar', 'Aprovar compra: ' + p.fornecedor + ' ' + brl_(p.valor_total));
       if (sit === 'Liberar entrega' && pode('compras_liberar')) add('liberar', 'Compra aprovada — liberar a entrega');
       // a data prevista entra no id: quando o fornecedor informa ou muda a data, sai um aviso novo
@@ -107,7 +108,7 @@ function notifMontar_(ctx) {
 }
 
 /* avisos só informativos (não pedem nada): somem do sino quando a pessoa abre ou dispensa; os outros ficam até a tarefa ser feita */
-const NOTIF_INFO_ = ['meu', 'pago', 'entrega', 'topo_concluida', 'topo_adiada', 'ass_ok'];
+const NOTIF_INFO_ = ['meu', 'pago', 'entrega', 'topo_concluida', 'topo_adiada', 'topo_cancelada', 'ass_ok'];
 function notifSemVistos_(ctx, itens) {
   const vistos = {};
   central_('AvisosVistos').all().forEach(x => { if (String(x.usuario_id) === String(ctx.u.id)) vistos[String(x.aviso_id)] = 1; });

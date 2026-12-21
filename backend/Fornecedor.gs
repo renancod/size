@@ -117,6 +117,7 @@ function fornOrcamento_(ctx, q) {
 function fornEntrega_(ctx, q) {
   const p = pedidoDoPortal_(ctx, q.numero);
   if (etapaFornecedor_(ctx, p) !== 'compra') throw new Error('Este pedido não está com você.');
+  if (p.fin === 'Pago' || p.status === 'Concluído') throw new Error('Este pedido já foi concluído/pago: para corrigir, fale com a Size.');
   const d = dataDe_(q.previsao);
   if (!d) throw new Error('Informe a data prevista de entrega.');
   p.previsao = d;
@@ -128,7 +129,9 @@ function fornEntrega_(ctx, q) {
 function fornNF_(ctx, q) {
   const p = pedidoDoPortal_(ctx, q.numero);
   if (etapaFornecedor_(ctx, p) !== 'compra') throw new Error('Este pedido não está com você.');
+  if (p.fin === 'Pago' || p.status === 'Concluído') throw new Error('Este pedido já foi concluído/pago: para corrigir, fale com a Size.');
   if (!(q.arquivo && q.arquivo.b64)) throw new Error('Anexe o PDF ou a foto da nota fiscal.');
+  if (p.nf_numero) throw new Error('A nota fiscal ' + p.nf_numero + ' já foi registrada. Para trocar, fale com a Size.');
   salvarArquivo_(ctx, p, 'NF', q.arquivo, 'portal do fornecedor');
   registrarNF_(ctx, p, q.nf_numero, q.nf_data);
   salvar_(ctx, p);

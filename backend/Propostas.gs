@@ -21,6 +21,15 @@ function propAchar_(id) {
   if (!p) throw new Error('Orçamento não encontrado.');
   return p;
 }
+/* próximo número de orçamento. O último número dado fica guardado: o número de um orçamento excluído não volta
+ * (considerações, anexos e foto são guardados pelo número e iriam para o orçamento novo de outro cliente) */
+function propProxNumero_(T) {
+  const P = PropertiesService.getScriptProperties();
+  let max = num_(P.getProperty('PROP_ULT_NUM'));
+  T.all().forEach(x => { const n = parseInt(String(x.numero).replace(/\D/g, ''), 10); if (n > max) max = n; });
+  P.setProperty('PROP_ULT_NUM', String(max + 1));
+  return 'ORC-' + ('000' + (max + 1)).slice(-4);
+}
 function propItens_(id) {
   return central_('PropostaItens').all().filter(x => String(x.proposta) === String(id)).sort((a, b) => num_(a.ordem) - num_(b.ordem));
 }
@@ -152,9 +161,7 @@ function propSalvar_(q, ctx) {
   if (p && p.status !== 'Rascunho') throw new Error('Só dá para alterar o orçamento em rascunho. Para mudar um orçamento enviado, crie uma nova revisão.');
   const nova = !p;
   if (nova) {
-    let max = 0;
-    T.all().forEach(x => { const n = parseInt(String(x.numero).replace(/\D/g, ''), 10); if (n > max) max = n; });
-    p = { id: 'PR-' + Utilities.getUuid().slice(0, 8), numero: 'ORC-' + ('000' + (max + 1)).slice(-4), revisao: 0, status: 'Rascunho', criado_em: new Date(), criado_por: ctx.u.nome };
+    p = { id: 'PR-' + Utilities.getUuid().slice(0, 8), numero: '', revisao: 0, status: 'Rascunho', criado_em: new Date(), criado_por: ctx.u.nome };
   }
   Object.keys(PROP_CAB_).forEach(k => { if (d[k] !== undefined) p[k] = String(d[k] || '').trim().slice(0, PROP_CAB_[k]); });
   if (!String(p.cliente || '').trim()) throw new Error('Informe o cliente.');
@@ -179,6 +186,7 @@ function propSalvar_(q, ctx) {
     I.substituir(I.all().filter(x => String(x.proposta) !== String(p.id)).concat(itens));
   }
   const tot = propCalc_(p, itens || propItens_(p.id)).total;
+  if (nova) p.numero = propProxNumero_(T);   // só depois de tudo conferido (erro na tela não gasta número)
   propHist_(p, ctx, nova ? 'Criado' : 'Alterado', plural_(tot.itens, 'item', 'itens') + ' · ' + brl_(tot.preco));
   if (nova) T.insert(p); else T.update(p);
   log_(ctx, nova ? 'proposta_criar' : 'proposta_editar', propRotulo_(p) + ' ' + p.cliente + ' · ' + brl_(tot.preco));
@@ -231,33 +239,47 @@ function propStatus_(q, ctx) {
 }
 /* cópia do orçamento: nova revisão (mesmo número, rev+1; a anterior fica "Revisado") ou orçamento novo (outro número) */
 function propCopiar_(q, ctx) {
-  const T = central_('Propostas'), I = central_('PropostaItens'), p = propAchar_(q.id), rev = !q.novo;
+  const T = central_('Propostas'), I = central_('PropostaItens'), p = propAchar_(q.id), rev = !q.novo, motivo = String(q.motivo || '').trim();
   if (rev) {
     if (p.status === 'Rascunho') throw new Error('Este orçamento ainda está em rascunho: é só alterar.');
     if (p.status === 'Revisado') throw new Error('Já existe uma revisão mais nova deste orçamento.');
     if (p.obra_id) throw new Error('Este orçamento já virou obra.');
+    // o cliente já aceitou (e mandou o contrato assinado): a revisão anula o aceite, então pede o motivo e fica no histórico
+    if (p.aceite_json && motivo.length < 3) throw new Error('O cliente já aceitou este orçamento e mandou o contrato assinado. A nova revisão anula o aceite e ele terá de aceitar de novo: informe o motivo da revisão.');
   }
-  let max = 0;
-  T.all().forEach(x => { const n = parseInt(String(x.numero).replace(/\D/g, ''), 10); if (n > max) max = n; });
   const c = Object.assign({}, p, {
-    id: 'PR-' + Utilities.getUuid().slice(0, 8), numero: rev ? p.numero : 'ORC-' + ('000' + (max + 1)).slice(-4), revisao: rev ? num_(p.revisao) + 1 : 0, status: 'Rascunho',
+    id: 'PR-' + Utilities.getUuid().slice(0, 8), numero: rev ? p.numero : propProxNumero_(T), revisao: rev ? num_(p.revisao) + 1 : 0, status: 'Rascunho',
     motivo: '', obra_id: '', historico_json: '', aceite_json: '', criado_em: new Date(), criado_por: ctx.u.nome, atualizado_em: new Date(), atualizado_por: ctx.u.nome, enviado_em: '', decidido_em: ''
   });
   delete c._l;
   if (!rev) { c.empreendimento = String(p.empreendimento) + ' (cópia)'; c.cliente_id = ''; c.contrato_id = ''; c.contrato_nome = ''; c.foto_id = ''; c.portal_tipo = ''; }
-  propHist_(c, ctx, rev ? 'Revisão criada' : 'Copiado', 'a partir de ' + propRotulo_(p));
+  const anula = rev && p.aceite_json ? ' · anula o aceite do cliente · motivo: ' + motivo : '';
+  propHist_(c, ctx, rev ? 'Revisão criada' : 'Copiado', 'a partir de ' + propRotulo_(p) + anula);
   T.insert(c);
   I.insertMany(propItens_(p.id).map(x => { const o = Object.assign({}, x, { proposta: c.id }); delete o._l; return o; }));
-  if (rev) { p.status = 'Revisado'; p.atualizado_em = new Date(); propHist_(p, ctx, 'Revisado', 'substituído por ' + propRotulo_(c)); T.update(p); }
+  if (rev) { p.status = 'Revisado'; p.atualizado_em = new Date(); propHist_(p, ctx, 'Revisado', 'substituído por ' + propRotulo_(c) + anula); if (anula) p.motivo = motivo.slice(0, 500); T.update(p); }
   log_(ctx, rev ? 'proposta_revisao' : 'proposta_copiar', propRotulo_(p) + ' → ' + propRotulo_(c));
   return { msg: (rev ? 'Revisão ' : 'Cópia ') + propRotulo_(c) + ' criada em rascunho.', id: c.id };
 }
 function propExcluir_(q, ctx) {
   const p = propAchar_(q.id);
   if (p.status !== 'Rascunho' || num_(p.revisao) > 0) throw new Error('Só dá para excluir um orçamento novo em rascunho. Os outros ficam no histórico (cancele ou marque como perdido).');
-  central_('Propostas').removeWhere(x => String(x.id) === String(p.id));
+  const num = String(p.numero), C = central_('PropostaComentarios');
+  // já foi ao cliente (ou ele já escreveu): fica no histórico
+  if (p.enviado_em || p.aceite_json || C.all().some(c => String(c.numero) === num))
+    throw new Error('Este orçamento já foi enviado ao cliente: não dá para excluir. Cancele o orçamento (ele fica no histórico).');
+  const P = central_('Propostas');
+  P.removeWhere(x => String(x.id) === String(p.id));
   const I = central_('PropostaItens');
   I.substituir(I.all().filter(x => String(x.proposta) !== String(p.id)));
+  // anexos, foto e contrato são guardados pelo número: saem junto (senão passariam a outro orçamento)
+  if (!P.all().some(x => String(x.numero) === num)) {
+    const lixo = id => { if (id) { try { DriveApp.getFileById(id).setTrashed(true); } catch (e) { /* já foi */ } } };
+    const A = central_('PropostaAnexos');
+    A.all().filter(a => String(a.numero) === num).forEach(a => lixo(a.arquivo_id));
+    A.removeWhere(a => String(a.numero) === num);
+    lixo(p.foto_id); lixo(p.contrato_id);
+  }
   log_(ctx, 'proposta_excluir', propRotulo_(p));
   return { msg: 'Orçamento ' + propRotulo_(p) + ' excluído.' };
 }
@@ -328,15 +350,30 @@ function propGerarObra_(q, ctx) {
   if (!propContratoAssinado_(p)) throw new Error('Anexe o contrato assinado com o cliente no orçamento (Portal do cliente → Contrato) antes de gerar a obra.');
   const calc = propCalc_(p, propItens_(p.id));
   if (!calc.total.itens) throw new Error('O orçamento não tem itens.');
-  const etapas = calc.etapas.filter(e => e.itens), nomes = etapas.map(e => e.descricao);
+  const etapas = calc.etapas.filter(e => e.itens), nomeDe = {}, nomes = [];
+  // etapas com o mesmo nome (ex.: "Pavimentação" e "pavimentação") viram frentes separadas: "Pavimentação (2)"
+  etapas.forEach(e => {
+    const base = String(e.descricao || '').trim() || 'Etapa ' + e.codigo;
+    let nome = base, k = 2;
+    while (nomes.some(n => norm_(n) === norm_(nome))) nome = base + ' (' + k++ + ')';
+    nomes.push(nome); nomeDe[e.codigo] = nome;
+  });
   obraLocal_({}, q);
   const o = criarObra_(String(q.nome || p.empreendimento).trim(), q.sigla, String(q.endereco || p.local || '').trim(), nomes);
-  if (q.lat !== undefined && String(q.lat || '').trim()) { obraLocal_(o, q); central_('Obras').update(o); }
-  const octx = { u: ctx.u, admin: true, obra: o, perms: Object.keys(PERMISSOES), ss: SpreadsheetApp.openById(o.planilha_id) };
-  // contrato principal com o cliente (o contrato assinado do orçamento vai anexado)
-  const cc = ccCriar_(octx, { tipo: 'Contrato', numero: String(q.contrato_numero || '').trim() || propRotulo_(p), data: hojeYmd_(), descricao: 'Contrato principal · ' + (p.empreendimento || ''),
-    valor: calc.total.preco, dias_uteis: 0, proposta_id: p.id, proposta: propRotulo_(p), arquivo_id: p.contrato_id || (propAceite_(p) || {}).arquivo_id || '', arquivo_nome: p.contrato_nome || ((propAceite_(p) || {}).arquivo_id ? 'contrato assinado (aceite).pdf' : '') });
-  const r = propLevar_(p, calc, octx, e => orcFrente_(octx, e.descricao), cc.id);
+  let r;
+  try {
+    if (q.lat !== undefined && String(q.lat || '').trim()) { obraLocal_(o, q); central_('Obras').update(o); }
+    const octx = { u: ctx.u, admin: true, obra: o, perms: Object.keys(PERMISSOES), ss: SpreadsheetApp.openById(o.planilha_id) };
+    // contrato principal com o cliente (o contrato assinado do orçamento vai anexado)
+    const cc = ccCriar_(octx, { tipo: 'Contrato', numero: String(q.contrato_numero || '').trim() || propRotulo_(p), data: hojeYmd_(), descricao: 'Contrato principal · ' + (p.empreendimento || ''),
+      valor: calc.total.preco, dias_uteis: 0, proposta_id: p.id, proposta: propRotulo_(p), arquivo_id: p.contrato_id || (propAceite_(p) || {}).arquivo_id || '', arquivo_nome: p.contrato_nome || ((propAceite_(p) || {}).arquivo_id ? 'contrato assinado (aceite).pdf' : '') });
+    r = propLevar_(p, calc, octx, e => orcFrente_(octx, nomeDe[e.codigo]), cc.id);
+  } catch (err) {
+    // deu erro no meio: desfaz a obra criada (sai da lista e a pasta com a planilha vai para a lixeira) para dar para tentar de novo
+    central_('Obras').removeWhere(x => String(x.id) === String(o.id));
+    try { DriveApp.getFolderById(o.pasta_id).setTrashed(true); } catch (e) { /* sem pasta */ }
+    throw new Error('Não deu para gerar a obra: ' + err.message + ' Nada foi criado; corrija e tente de novo.');
+  }
   const nServ = r.nServ, nMat = r.nMat;
   p.obra_id = o.id;
   p.atualizado_em = new Date(); p.atualizado_por = ctx.u.nome;
@@ -385,24 +422,32 @@ function propLevar_(p, calc, octx, frenteDe, contratoId) {
   const ix = baseIndice_(), Mt = obraTab_(octx, 'Materiais'), Fr = obraTab_(octx, 'Frentes'), crono = {};
   propCrono_(p, calc).linhas.forEach(l => { crono[l.codigo] = l; });
   let nServ = 0, nMat = 0;
+  const usadas = {};   // frente que já recebeu uma etapa: soma preço e custo em vez de gravar por cima
   etapas.forEach(e => {
     const f = frenteDe(e);
     const its = calc.linhas.filter(l => l.tipo === 'I' && String(l.codigo).split('.')[0] === e.codigo);
     const r = orcItensSalvar_({ frente: f.codigo, itens: its.map(i => ({ codigo: i.codigo, grupo: e.descricao, servico: i.descricao, unidade: i.unidade, qtd: i.qtd,
       unit_material: baseR4_(i.unit_mat), unit_mo: baseR4_(i.unit_mo + i.unit_eq + i.unit_sv), unit_venda: i.preco_unit, obs: i.comp_cod ? (i.fonte ? 'SINAPI ' : 'Composição ') + i.comp_cod + ' · ' + propRotulo_(p) : propRotulo_(p) })) }, octx);
     nServ += its.length;
-    Object.assign(f, { preco: e.preco, custo_direto: e.custo, adm_local: 0, indiretas: 0, tributos: 0, descricao: 'Do orçamento ' + propRotulo_(p),
-      inicio: (crono[e.codigo] || {}).ini || '', fim: (crono[e.codigo] || {}).fim || '', contrato: contratoId || '' });
+    const ja = usadas[f.codigo], ini = (crono[e.codigo] || {}).ini || '', fim = (crono[e.codigo] || {}).fim || '';
+    Object.assign(f, { preco: propR2_((ja ? num_(f.preco) : 0) + e.preco), custo_direto: propR2_((ja ? num_(f.custo_direto) : 0) + e.custo), adm_local: 0, indiretas: 0, tributos: 0, descricao: 'Do orçamento ' + propRotulo_(p),
+      inicio: ja && f.inicio && (!ini || String(f.inicio) < ini) ? f.inicio : ini, fim: ja && f.fim && String(f.fim) > fim ? f.fim : fim, contrato: contratoId || '' });
+    usadas[f.codigo] = true;
     Fr.update(f);
     // materiais de cada serviço: o que a composição gasta por unidade (já com a perda que estiver no coeficiente)
     its.forEach((i, n) => {
       if (!i.comp_cod || i.fonte || !ix.C[i.comp_cod]) return;   // SINAPI: materiais ficam para cadastrar na obra
-      const mats = propMateriais_(ix, i.comp_cod, 1, {}, [i.comp_cod]);
+      const mats = propMateriais_(ix, i.comp_cod, 1, {}, [i.comp_cod]), porCad = {};
+      // insumos de códigos diferentes com a mesma descrição (ex.: "Areia média" de dois fornecedores) caem no mesmo material da obra: soma o coeficiente
       Object.keys(mats).forEach(k => {
         const m = mats[k].i;
         let cad = Mt.all().find(x => norm_(x.descricao) === norm_(m.descricao));
         if (!cad) cad = Mt.insert({ codigo: Mt.proxCodigo('codigo', 'M', 4), descricao: m.descricao, unidade: m.unidade, categoria: m.grupo || 'Orçamento', estoque_min: '', ativo: 'Sim' });
-        orcMaterialSalvar_({ orc_item: r.ids[n], material_cod: cad.codigo, coef: baseR4_(mats[k].coef) }, octx);
+        const c = String(cad.codigo);
+        porCad[c] = (porCad[c] || 0) + mats[k].coef;
+      });
+      Object.keys(porCad).forEach(c => {
+        orcMaterialSalvar_({ orc_item: r.ids[n], material_cod: c, coef: baseR4_(porCad[c]) }, octx);
         nMat++;
       });
     });

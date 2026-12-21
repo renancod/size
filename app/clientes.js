@@ -247,7 +247,7 @@ async function clEnvAbrir(id) {
   try {
     const r = await api('env_arquivo', { id }), bin = atob(r.b64), u8 = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-    const url = URL.createObjectURL(new Blob([u8], { type: r.mime || 'application/octet-stream' }));
+    const url = URL.createObjectURL(new Blob([u8], { type: (x => /^(application\/pdf|image\/(jpeg|png|webp|gif))$/.test(x) ? x : 'application/octet-stream')(r.mime || 'application/octet-stream') }));
     if (/^(application\/pdf|image\/)/.test(r.mime || '')) { if (w) w.location = url; else location.href = url; return; }
     if (w) w.close();
     const a = document.createElement('a'); a.href = url; a.download = r.nome; a.click();

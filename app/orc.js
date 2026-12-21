@@ -436,7 +436,7 @@ async function vObraContratos() {
   $$('[data-ccarq]').forEach(b => { b.onclick = async () => {
     const w = window.open('', '_blank');
     try { const r = await api('cc_arquivo', { id: b.dataset.ccarq }), bin = atob(r.b64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-      const url = URL.createObjectURL(new Blob([u8], { type: r.mime || 'application/pdf' })); if (w) w.location = url; else location.href = url; } catch (e) { if (w) w.close(); toast(e.message, 1); }
+      const url = URL.createObjectURL(new Blob([u8], { type: (x => /^(application\/pdf|image\/(jpeg|png|webp|gif))$/.test(x) ? x : 'application/octet-stream')(r.mime || 'application/pdf') })); if (w) w.location = url; else location.href = url; } catch (e) { if (w) w.close(); toast(e.message, 1); }
   }; });
 }
 /* doc = documento sem valor nem prazo (ART, licença, projeto…); contrato/aditivo têm valor, prazo e frentes */

@@ -100,9 +100,20 @@ function fvsAbrirParaItens_(ctx, etapa, escolhas) {
     if (cod === '-') return;
     if (!cod) { const sc = cat.find(s => String(s.codigo) === String(e.item.servico_cod)); cod = sc && sc.fvs_modelo ? String(sc.fvs_modelo) : ''; }
     const m = modelos[cod];
-    if (m && fvsNova_(ctx, etapa, e.item, m)) abertas++;
+    if (m && !/^n/i.test(String(m.ativo)) && fvsNova_(ctx, etapa, e.item, m)) abertas++;   // modelo desativado não abre FVS
   });
   return abertas;
+}
+/* confere os modelos escolhidos antes de criar a frente: códigos que não existem ou foram desativados (tela antiga) */
+function fvsChecarModelos_(codigos) {
+  const modelos = {};
+  garantirFvsModelos_().all().forEach(m => { modelos[m.codigo] = m; });
+  [].concat(codigos || []).forEach(c => {
+    const cod = String(c || '').trim();
+    if (!cod || cod === '-') return;
+    const m = modelos[cod];
+    if (!m || /^n/i.test(String(m.ativo))) throw new Error('O modelo de FVS ' + cod + ' não existe ou foi desativado (atualize a tela).');
+  });
 }
 function fvsCriar_(q, ctx) {
   const it = obraTab_(ctx, 'EtapaItens').all().find(x => String(x.id) === String(q.item_id) && !/^n/i.test(String(x.ativo)));
@@ -120,6 +131,21 @@ function fvsRdos_(ctx, f, prod) {
   const nums = {};
   (prod || obraTab_(ctx, 'Producao').all()).forEach(p => { if (String(p.item_id) === String(f.item_id) && num_(p.qtd) > 0) nums[num_(p.diario)] = ymd_(p.data); });
   return Object.keys(nums).map(n => ({ numero: +n, data: nums[n] })).sort((a, b) => a.numero - b.numero);
+}
+/* RDOs que entraram no código de verificação (gravados na aprovação); null se a FVS não está aprovada ou é antiga */
+function fvsRdosTravados_(f) {
+  if (f.status !== FVS_ST_.ok) return null;
+  const h = json_(f.historico_json, []);
+  for (let i = h.length - 1; i >= 0; i--) if (h[i] && h[i].acao === 'Aprovada') return Array.isArray(h[i].rdos) ? h[i].rdos : null;
+  return null;
+}
+/* FVS aprovada: diários com produção do serviço lançados depois da aprovação (pedem nova verificação) */
+function fvsRdosDepois_(ctx, f, prod) {
+  if (f.status !== FVS_ST_.ok) return [];
+  const vivos = fvsRdos_(ctx, f, prod), trav = fvsRdosTravados_(f);
+  if (trav) { const ja = {}; trav.forEach(r => { ja[num_(r.numero)] = 1; }); return vivos.filter(r => !ja[r.numero]); }
+  const ap = ymd_(f.aprovado_em);
+  return ap ? vivos.filter(r => r.data > ap) : [];
 }
 function fvsEditavel_(f) { return [FVS_ST_.exec, FVS_ST_.prep, FVS_ST_.dev].indexOf(f.status) >= 0; }
 function fvsResultado_(c, n) { // resultado vigente do item: o da vistoria mais recente preenchida
@@ -143,7 +169,7 @@ function fvsPendencias_(f) {
   return p;
 }
 function fvsResumo_(ctx, f, prod, calcItens) {
-  const rdos = fvsRdos_(ctx, f, prod), s = calcItens[f.item_id];
+  const rdos = fvsRdosTravados_(f) || fvsRdos_(ctx, f, prod), s = calcItens[f.item_id];
   return {
     id: f.id, numero: f.numero === '' ? '' : num_(f.numero), numero_txt: f.numero === '' ? '' : numFvs_(num_(f.numero)), modelo: f.modelo, modelo_nome: f.modelo_nome, categoria: f.categoria, tipo: f.tipo,
     etapa: f.etapa, item_id: f.item_id, servico: f.servico, status: f.status, vistoria: num_(f.vistoria) || 1, aprovado_por: f.aprovado_por, aprovado_em: fmtVal_(f.aprovado_em),
@@ -169,7 +195,7 @@ function fvsDetalhe_(q, ctx) {
   const f = obraTab_(ctx, 'Fvs').all().find(x => String(x.id) === String(q.id));
   if (!f) throw new Error('FVS não encontrada.');
   const prod = obraTab_(ctx, 'Producao').all(), c = itensCalc_(ctx), e = c.etapas[f.etapa] || {}, it = c.itens[f.item_id] || {};
-  const rdos = fvsRdos_(ctx, f, prod), datas = {};
+  const rdos = fvsRdosTravados_(f) || fvsRdos_(ctx, f, prod), datas = {};
   rdos.forEach(r => { datas[r.data] = 1; });
   const eq = {};
   obraTab_(ctx, 'EquipesDia').all().filter(x => String(x.etapa) === String(f.etapa) && datas[ymd_(x.data)]).forEach(x => { eq[String(x.equipe || 'Equipe')] = 1; });
@@ -181,7 +207,7 @@ function fvsDetalhe_(q, ctx) {
     pdf_id: f.pdf_id || '',
     etapa_nome: e.nome || f.etapa, etapa_local: e.local || '', frente: e.frente || '', responsavel_etapa: e.responsavel || '',
     servico_info: { nome: f.servico, unidade: it.unidade || '', prevista: it.prevista || 0, executado: it.executado || 0, pct: it.pct || 0, inicio: it.inicio || '', termino: it.termino || '' },
-    rdo_lista: rdos, equipes: Object.keys(eq),
+    rdo_lista: rdos, rdos_depois: fvsRdosDepois_(ctx, f, prod), equipes: Object.keys(eq),
     obra: { nome: ctx.obra.nome, sigla: ctx.obra.sigla, endereco: ctx.obra.endereco }, empresa: config_().EMPRESA || 'Size Engenharia',
     pendencias: fvsPendencias_(f), editavel: fvsEditavel_(f), proximo_numero: obraTab_(ctx, 'Fvs').all().reduce((m, x) => Math.max(m, num_(x.numero)), 0) + 1,
     pode_preencher: fvsEditavel_(f) && pode_(ctx, 'fvs_preencher'), pode_aprovar: f.status === FVS_ST_.aprov && pode_(ctx, 'fvs_aprovar')
@@ -212,6 +238,7 @@ function fvsSalvar_(q, ctx) {
     const r = String((novo[k] && novo[k].r) || '');
     if (FVS_RESULTADOS_.indexOf(r) < 0) throw new Error('Resultado inválido.');
     if (r === 'S' && n < 2) throw new Error('"Aprovado após reinspeção" só vale a partir da 2ª vistoria.');
+    if (r === 'S') { const c0 = chk[k] || {}, foiX = [1, 2].some(j => j < n && c0['r' + j] === 'X'); if (!foiX) throw new Error('"Aprovado após reinspeção" só vale para item reprovado (X) numa vistoria anterior.'); }
     chk[k] = chk[k] || {};
     chk[k]['r' + n] = r;
     chk[k].obs = String((novo[k] && novo[k].obs) || '').slice(0, 500);
@@ -292,7 +319,8 @@ function fvsEnviar_(q, ctx) {
   fvsHist_(f, ctx, 'Enviada para aprovação', (num_(f.vistoria) || 1) + 'ª vistoria');
   a.T.update(f);
   log_(ctx, 'fvs_enviar', f.id);
-  return { msg: 'FVS enviada para aprovação.' };
+  const s = itensCalc_(ctx).itens[f.item_id], pct = s ? Math.round(num_(s.pct)) : 0;
+  return { msg: 'FVS enviada para aprovação.', aviso: pct < 100 ? 'Atenção: o serviço está em ' + pct + '%. O que for executado depois da aprovação vai pedir nova verificação.' : '' };
 }
 function fvsDevolver_(q, ctx) {
   const a = fvsAchar_(ctx, q.id, [FVS_ST_.aprov]), f = a.f, motivo = String(q.motivo || '').trim();
@@ -327,6 +355,9 @@ function fvsAprovar_(q, ctx) {
   pasta.setName(numTxt + ' · ' + nomeArq_(f.tipo + ' · ' + f.servico));
   pasta.moveTo(mes);
   fvsHist_(f, ctx, 'Aprovada', numTxt + ' · código ' + f.hash.slice(0, 10));
+  const hh = json_(f.historico_json, []);
+  hh[hh.length - 1].rdos = rdos;   // trava os diários que entraram no código de verificação
+  f.historico_json = JSON.stringify(hh);
   T.update(f);
   log_(ctx, 'fvs_aprovar', numTxt + ' ' + f.id);
   return { msg: numTxt + ' aprovada e arquivada no Drive (pasta ' + Utilities.formatDate(agora, tz_(), 'yyyy-MM') + ').', numero: num_(f.numero), numero_txt: numTxt, hash: f.hash, pasta_url: pasta.getUrl() };
@@ -345,9 +376,21 @@ function fvsReabrir_(q, ctx) {
   a.T.update(f);
   return { msg: 'FVS reaberta. O número ' + numFvs_(num_(f.numero)) + ' continua o mesmo e a versão anterior do PDF fica na pasta.' };
 }
+/* medição em andamento/aprovada/paga que usou esta FVS (texto "Medição 001 (aprovada)") ou '' */
+function fvsEmMedicao_(ctx, f) {
+  if (f.numero === '' || f.numero == null || typeof MED_RESERVA_ === 'undefined') return '';
+  const txt = numFvs_(num_(f.numero)), meds = {};
+  obraTab_(ctx, 'Medicoes').all().forEach(m => { if (MED_RESERVA_.indexOf(m.status) >= 0) meds[m.id] = m; });
+  const i = obraTab_(ctx, 'MedicaoItens').all().find(x => meds[x.medicao] && String(x.item_id) === String(f.item_id) && String(x.fvs || '').split(/,\s*/).indexOf(txt) >= 0);
+  if (!i) return '';
+  const m = meds[i.medicao];
+  return numMed_(num_(m.numero)) + ' (' + String(m.status).toLowerCase() + ')';
+}
 function fvsCancelar_(q, ctx) {
   const a = fvsAchar_(ctx, q.id, [FVS_ST_.exec, FVS_ST_.prep, FVS_ST_.dev, FVS_ST_.aprov]), f = a.f, motivo = String(q.motivo || '').trim();
   if (motivo.length < 5) throw new Error('Explique o motivo do cancelamento.');
+  const med = fvsEmMedicao_(ctx, f);
+  if (med) throw new Error('Este serviço já está na ' + med + ' com esta FVS: cancele ou devolva a medição antes de cancelar a FVS.');
   f.status = FVS_ST_.canc; f.motivo = motivo;
   fvsHist_(f, ctx, 'Cancelada', motivo);
   a.T.update(f);
@@ -358,7 +401,18 @@ function fvsCancelar_(q, ctx) {
 function notifFvs_(c, add) {
   const ver = pode_(c, ['fvs_ver', 'fvs_preencher', 'fvs_aprovar']);
   if (!ver) return;
-  const F = obraTab_(c, 'Fvs').all().filter(f => f.status !== FVS_ST_.ok && f.status !== FVS_ST_.canc);
+  const todas = obraTab_(c, 'Fvs').all(), F = todas.filter(f => f.status !== FVS_ST_.ok && f.status !== FVS_ST_.canc);
+  // FVS aprovada com produção lançada depois da aprovação: o trecho novo não foi verificado
+  const ok = todas.filter(f => f.status === FVS_ST_.ok);
+  if (ok.length && pode_(c, ['fvs_preencher', 'fvs_aprovar'])) {
+    const prod = obraTab_(c, 'Producao').all();
+    ok.forEach(f => {
+      const dep = fvsRdosDepois_(c, f, prod);
+      if (!dep.length) return;
+      const ult = dep[dep.length - 1];
+      add({ id: 'fv|pos|' + f.id + '|' + ult.numero, etapa: 'fvs_reverificar', numero: f.servico, texto: numFvs_(num_(f.numero)) + ' aprovada, mas ' + f.servico + ' teve produção depois (RDO ' + dep.map(r => r.numero).join(', ') + '): reabra e verifique', quando: ult.data, rota: '#/fvs/' + f.id });
+    });
+  }
   if (!F.length) return;
   if (pode_(c, 'fvs_aprovar')) F.filter(f => f.status === FVS_ST_.aprov).forEach(f =>
     add({ id: 'fv|ap|' + f.id + '|' + fmtVal_(f.enviado_em), etapa: 'fvs_aprovar', numero: f.servico, texto: 'FVS de ' + f.servico + ' aguardando sua aprovação (enviada por ' + (f.enviado_por || '—') + ')', quando: fmtVal_(f.enviado_em), rota: '#/fvs/' + f.id }));

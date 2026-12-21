@@ -40,7 +40,7 @@ function enviar_(para, assunto, html, anexos) {
 function emailCotacao_(ctx, f, ps, q) {
   const intro = 'Prezados' + (f.contato ? ' (' + h_(f.contato) + ')' : '') + ', solicitamos cotação dos itens abaixo para a obra <b>' + h_(ctx.obra.nome) + '</b>' +
     (ctx.obra.endereco ? ' (' + h_(ctx.obra.endereco) + ')' : '') + '.' +
-    (q.prazo ? ' Prazo para resposta: <b>' + String(q.prazo).split('-').reverse().join('/') + '</b>.' : '') +
+    (/^\d{4}-\d{2}-\d{2}$/.test(String(q.prazo || '')) ? ' Prazo para resposta: <b>' + String(q.prazo).split('-').reverse().join('/') + '</b>.' : '') +
     (q.msg ? '<br>' + h_(q.msg) : '') +
     botaoPortal_(linkFornecedor_(ctx, f.codigo, ps.map(p => p.numero)), 'Enviar orçamento pelo portal') +
     '<br><small>Se preferir, responda este e-mail anexando o orçamento em PDF (mantenha o assunto).</small>';
@@ -133,10 +133,12 @@ function ocPdf_(ctx, p) {
 function avisarAprovacao_(ctx, p) {
   let oc = null;
   try { oc = ocPdf_(ctx, p); salvarBlob_(ctx, p, 'OC', oc.copyBlob(), oc.getName(), 'aprovação'); } catch (e) { log_(ctx, 'oc_falhou', p.numero + ' · ' + e.message); }
-  const direto = p.condicao === 'Faturamento direto';
+  // compra autorizada pelo cliente (obra gerenciada): a entrega já sai liberada e quem paga é o cliente, mesmo à vista
+  const cli = p.fin === 'Cliente', direto = p.condicao === 'Faturamento direto' && !cli;
   const ok = emailFornecedor_(ctx, p, 'Pedido aprovado Size', 'Ordem de compra ' + p.numero,
     'Prezados, sua proposta foi <b>aprovada</b>. Segue a <b>ordem de compra</b> em anexo para a obra <b>' + h_(ctx.obra.nome) + '</b>.<br>'
     + (direto ? 'Condição: <b>faturamento direto</b>. O pagamento é feito antes da entrega e você recebe o comprovante com a liberação.'
+      : cli && p.condicao === 'Faturamento direto' ? 'Condição: <b>à vista</b>. A entrega já está <b>liberada</b>. O pagamento é combinado direto com o cliente.'
       : p.entrega === 'Entrega liberada' ? 'A entrega já está <b>liberada</b>.' : '<b>Aguarde a liberação da entrega</b>: avisamos por e-mail.')
     + (p.fin === 'Cliente' ? (f => f ? '<br><b>Faturar em nome de ' + h_(f.nome) + (f.cnpj ? ' (CNPJ ' + h_(f.cnpj) + ')' : '') + '</b>' + (f.email ? ' e enviar a nota e o boleto para ' + h_(f.email) : '') + '. O pagamento é feito pelo cliente.' : '')(faturarPara_(ctx)) : ''),
     oc ? [oc] : [], direto);
@@ -151,16 +153,30 @@ function avisarAprovacao_(ctx, p) {
   });
   return ok;
 }
-/* cancelado: avisa o fornecedor escolhido e quem estava cotando (o motivo é interno: não vai no e-mail) */
+/* cancelado: avisa o fornecedor escolhido (desconsiderar a ordem de compra) e, se ainda estava em cotação, quem estava cotando
+ * (o motivo é interno: não vai no e-mail). Quem perdeu uma compra já aprovada já recebeu o resultado: não recebe nada. */
 function avisarCancelamento_(ctx, p) {
   const F = obraTab_(ctx, 'Fornecedores').all(), mails = {};
-  if (p.fornecedor) { const f = F.find(x => String(x.codigo) === String(p.fornecedor_cod) || norm_(x.nome) === norm_(p.fornecedor)); if (f && f.email) mails[f.email] = f.contato || ''; }
-  obraTab_(ctx, 'Orcamentos').all().filter(o => o.pedido === p.numero).forEach(o => { const f = F.find(x => String(x.codigo) === String(o.fornecedor_cod)); if (f && f.email) mails[f.email] = f.contato || ''; });
+  const aprovada = !!(p.aprovado_em || p.aprovado_por);   // já teve ordem de compra (o perdedor recebeu "seguimos com outra proposta")
+  let venc = null;
+  if (p.fornecedor) { venc = F.find(x => String(x.codigo) === String(p.fornecedor_cod) || norm_(x.nome) === norm_(p.fornecedor)); if (venc && venc.email) mails[venc.email] = { contato: venc.contato || '', venceu: true }; }
+  if (!aprovada) obraTab_(ctx, 'Orcamentos').all().filter(o => o.pedido === p.numero).forEach(o => {
+    const f = F.find(x => String(x.codigo) === String(o.fornecedor_cod));
+    if (f && f.email && !mails[f.email]) mails[f.email] = { contato: f.contato || '', venceu: false };
+  });
+  // cotação sem resposta ainda: o fornecedor consultado também fica sabendo
+  if (!aprovada) String(p.cotado_cods || '').split(',').filter(Boolean).forEach(c => {
+    const f = F.find(x => String(x.codigo) === c);
+    if (f && f.email && !mails[f.email]) mails[f.email] = { contato: f.contato || '', venceu: false };
+  });
   Object.keys(mails).forEach(m => {
+    const x = mails[m], oc = x.venceu && aprovada;
     try {
-      enviar_(m, 'Pedido Size · ' + ctx.obra.nome + ' ' + tag_([p]) + ' · cancelado', '<div style="font-family:Arial;font-size:14px"><p>Prezados' + (mails[m] ? ' (' + h_(mails[m]) + ')' : '') + ',</p><p>O pedido <b>' + h_(p.numero) + '</b> da obra <b>' + h_(ctx.obra.nome) + '</b> foi <b>cancelado</b>' + (p.fornecedor ? '. Por favor, desconsiderem a ordem de compra e não façam a entrega' : '. Não é mais necessário enviar orçamento') + '.</p><p>Atenciosamente,<br>Setor de Compras · ' + h_(empresa_()) + '</p></div>');
+      enviar_(m, 'Pedido Size · ' + ctx.obra.nome + ' ' + tag_([p]) + ' · cancelado', '<div style="font-family:Arial;font-size:14px"><p>Prezados' + (x.contato ? ' (' + h_(x.contato) + ')' : '') + ',</p><p>O pedido <b>' + h_(p.numero) + '</b> da obra <b>' + h_(ctx.obra.nome) + '</b> foi <b>cancelado</b>' + (oc ? '. Por favor, desconsiderem a ordem de compra e não façam a entrega' : '. Não é mais necessário enviar orçamento') + '.</p><p>Atenciosamente,<br>Setor de Compras · ' + h_(empresa_()) + '</p></div>');
     } catch (e) { log_(ctx, 'email_falhou', p.numero + ' · cancelamento · ' + e.message); }
   });
+  // compra autorizada pelo cliente no portal: ele também é avisado (ComprasCliente.gs)
+  try { emailCliCancelada_(ctx, p); } catch (e) { log_(ctx, 'email_falhou', p.numero + ' · cliente cancelamento · ' + e.message); }
   return Object.keys(mails).length;
 }
 

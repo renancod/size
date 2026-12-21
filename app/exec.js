@@ -498,10 +498,20 @@ async function carregarDia(data) {
     if (!DIA.etapas.includes(l.etapa)) DIA.etapas.push(l.etapa);
     if (String(l.usuario_id) === eu) DIA.lanc[l.item_id] = { cid: l.cliente_id || l.id, qtd: num(l.qtd), obs: l.obs || '', salvo: num(l.qtd) };
   });
-  srv.equipes.forEach(x => { if (!DIA.etapas.includes(x.etapa)) DIA.etapas.push(x.etapa); (DIA.eq[x.etapa] = DIA.eq[x.etapa] || []).push({ equipe: x.equipe, pessoas: num(x.pessoas) }); });
+  srv.equipes.forEach(x => { if (!DIA.etapas.includes(x.etapa)) DIA.etapas.push(x.etapa); (DIA.eq[x.etapa] = DIA.eq[x.etapa] || []).push({ equipe: x.equipe, pessoas: num(x.pessoas), usuario: x.usuario || '' }); });
   let rasc = null;
   try { rasc = JSON.parse(LS.get(chaveRasc(dia)) || 'null'); } catch (e) { /* ignora */ }
-  if (rasc) Object.assign(DIA, { etapas: [...new Set([...DIA.etapas, ...rasc.etapas])], lanc: Object.assign(DIA.lanc, rasc.lanc), eq: Object.assign(DIA.eq, rasc.eq), condicao: rasc.condicao || DIA.condicao, ocorrencias: rasc.ocorrencias ?? DIA.ocorrencias, obs: rasc.obs ?? DIA.obs });
+  // rascunho do aparelho: as equipes dele valem, mas as que outro encarregado salvou depois continuam na lista
+  const juntarEq = (srvEq, rascEq) => {
+    const eq = Object.assign({}, srvEq);
+    Object.keys(rascEq || {}).forEach(cod => {
+      const meus = rascEq[cod] || [];
+      const outros = (srvEq[cod] || []).filter(x => x.usuario && x.usuario !== S.sess.usuario.nome && !meus.some(m => norm(m.equipe || '') === norm(x.equipe || '')));
+      eq[cod] = [...meus, ...outros];
+    });
+    return eq;
+  };
+  if (rasc) Object.assign(DIA, { etapas: [...new Set([...DIA.etapas, ...rasc.etapas])], lanc: Object.assign(DIA.lanc, rasc.lanc), eq: juntarEq(DIA.eq, rasc.eq), condicao: rasc.condicao || DIA.condicao, ocorrencias: rasc.ocorrencias ?? DIA.ocorrencias, obs: rasc.obs ?? DIA.obs });
   // o que já chegou ao servidor conta como "salvo" (evita descontar duas vezes no saldo)
   Object.values(DIA.lanc).forEach(l => { const sv = srv.lancamentos.find(x => (x.cliente_id || x.id) === l.cid); l.salvo = sv ? num(sv.qtd) : 0; });
   if (rasc && Object.values(DIA.lanc).every(l => num(l.qtd || 0) === l.salvo) && (rasc.ocorrencias ?? '') === (srv.diario?.ocorrencias || '') && srv.diario) { LS.del(chaveRasc(dia)); rasc = null; }

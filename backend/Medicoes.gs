@@ -40,11 +40,27 @@ function medReservado_(ctx, exceto) {
   return r;
 }
 
+/* contratos encerrados ou rescindidos: até que dia vale a produção (dia em que o contrato foi encerrado/rescindido, pelo histórico) */
+function medContratosFechados_(ctx) {
+  const r = {};
+  obraTab_(ctx, 'Contratos').all().forEach(c => {
+    if (c.status !== CTR_ST_.enc && c.status !== CTR_ST_.resc) return;
+    const acao = c.status === CTR_ST_.resc ? 'Contrato rescindido' : 'Contrato encerrado';
+    const h = json_(c.historico_json, []).filter(x => x && x.acao === acao).pop();
+    r[String(c.id)] = { status: c.status, rotulo: ctrRotulo_(c), dia: h && h.q ? String(h.q).slice(0, 10) : ymd_(c.atualizado_em) };
+  });
+  return r;
+}
+
 /* serviços do empreiteiro: prontos para medir no período × pendentes (com o motivo) */
 function medApurar_(ctx, empCod, de, ate, exceto) {
   const c = calcExec_(ctx), prod = obraTab_(ctx, 'Producao').all(), fvs = obraTab_(ctx, 'Fvs').all().filter(f => f.status !== FVS_ST_.canc);
-  const reservado = medReservado_(ctx, exceto), elegiveis = [], pendentes = [];
+  const reservado = medReservado_(ctx, exceto), elegiveis = [], pendentes = [], fechados = medContratosFechados_(ctx);
   c.etapas.filter(e => e.ativa && String(e.empreiteiro) === String(empCod)).forEach(e => {
+    // produção lançada depois que o contrato da frente foi encerrado ou rescindido não é medida contra ele
+    const fc = e.contrato_id ? fechados[String(e.contrato_id)] : null;
+    const posFim = ls => fc && fc.dia && ls.some(p => ymd_(p.data) > fc.dia);
+    const motivoFim = () => 'contrato nº ' + fc.rotulo + ' ' + fc.status.toLowerCase() + ' em ' + dataTxt_(fc.dia) + ', mas há produção lançada depois disso — corrija o diário ou ligue a frente a outro contrato';
     e.itens.forEach(i => {
       // verba (VB): mede em parcelas, o % lançado até o fim do período que ainda não foi medido (sem FVS: não tem medida)
       if (ehVerba_(i.unidade)) {
@@ -54,8 +70,9 @@ function medApurar_(ctx, empCod, de, ate, exceto) {
         const porRdo = {};
         ls.forEach(p => { const k = num_(p.diario); porRdo[k] = porRdo[k] || { rdo: k, data: ymd_(p.data), qtd: 0 }; porRdo[k].qtd = r2_(porRdo[k].qtd + num_(p.qtd)); });
         const dias = Object.keys(porRdo).map(k => porRdo[k]).sort((a, b) => a.rdo - b.rdo).filter(d => d.data >= de);
-        elegiveis.push({ item_id: i.id, etapa: e.codigo, etapa_nome: e.nome, etapa_local: e.local, servico: i.servico, unidade: i.unidade, qtd: resto, executado: i.executado, prevista: i.prevista,
-          concluido_em: ymd_(ls[ls.length - 1].data), complemento: false, verba: true, contrato: medContratoTxt_(e), dias: dias, rdos: dias.map(d => d.rdo), fvs: 'verba' });
+        const lv = { item_id: i.id, etapa: e.codigo, etapa_nome: e.nome, etapa_local: e.local, servico: i.servico, unidade: i.unidade, qtd: resto, executado: i.executado, prevista: i.prevista,
+          concluido_em: ymd_(ls[ls.length - 1].data), complemento: false, verba: true, contrato: medContratoTxt_(e), dias: dias, rdos: dias.map(d => d.rdo), fvs: 'verba' };
+        if (posFim(ls)) pendentes.push(Object.assign(lv, { motivo: motivoFim() })); else elegiveis.push(lv);
         return;
       }
       if (i.situacao !== 'concluido') return;
@@ -77,7 +94,8 @@ function medApurar_(ctx, empCod, de, ate, exceto) {
         fvs: fi.filter(f => f.numero !== '').map(f => numFvs_(num_(f.numero))).join(', ')
       };
       const naoAprov = fi.filter(f => f.status !== FVS_ST_.ok);
-      if (!fi.length) pendentes.push(Object.assign(linha, { motivo: 'sem FVS — todo serviço concluído precisa de FVS aprovada' }));
+      if (posFim(linhas)) pendentes.push(Object.assign(linha, { motivo: motivoFim() }));
+      else if (!fi.length) pendentes.push(Object.assign(linha, { motivo: 'sem FVS — todo serviço concluído precisa de FVS aprovada' }));
       else if (naoAprov.length) pendentes.push(Object.assign(linha, { motivo: 'FVS ainda não aprovada (' + naoAprov.map(f => (f.numero !== '' ? numFvs_(num_(f.numero)) : f.modelo) + ': ' + f.status.toLowerCase()).join('; ') + ')' }));
       else elegiveis.push(linha);
     });
@@ -228,7 +246,10 @@ function medAprovar_(q, ctx) {
   ap.elegiveis.forEach(x => { prontos[x.item_id] = x.qtd; });
   const itens = obraTab_(ctx, 'MedicaoItens').all().filter(i => String(i.medicao) === String(m.id));
   const ruim = itens.filter(i => prontos[i.item_id] === undefined || Math.abs(prontos[i.item_id] - num_(i.qtd)) > 0.0001);
-  if (ruim.length) throw new Error('Os serviços mudaram desde o envio (' + ruim.map(i => i.servico).join(', ') + '). Devolva para recalcular.');
+  const pend = {}; ap.pendentes.forEach(x => { pend[x.item_id] = x; });
+  const semFvs = ruim.filter(i => pend[i.item_id]), mudou = ruim.filter(i => !pend[i.item_id]);
+  if (semFvs.length) throw new Error(semFvs.map(i => i.servico + ': ' + pend[i.item_id].motivo).join('; ') + '. Resolva a FVS e aprove de novo, ou devolva a medição.');
+  if (mudou.length) throw new Error('Os serviços mudaram desde o envio (' + mudou.map(i => i.servico).join(', ') + '). Devolva para recalcular.');
   const agora = new Date();
   if (m.numero === '' || m.numero == null) {
     m.numero = T.all().filter(x => String(x.empreiteiro) === String(m.empreiteiro)).reduce((t, x) => Math.max(t, num_(x.numero)), 0) + 1;
@@ -262,7 +283,10 @@ function medCancelar_(q, ctx) {
 }
 function medPagar_(q, ctx) {
   const a = medAchar_(ctx, q.id, [MED_ST_.ok]), m = a.m, dia = ymd_(q.pago_em) || hojeYmd_();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) throw new Error('Data do pagamento inválida.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia) || ymd_(dataDe_(dia)) !== dia) throw new Error('Data do pagamento inválida.');
+  const aprov = ymd_(m.aprovado_em);
+  if (aprov && dia < aprov) throw new Error('O pagamento não pode ser antes da aprovação da medição (' + dataTxt_(aprov) + ').');
+  if (dia > hojeYmd_()) throw new Error('A data do pagamento não pode ser no futuro: marque como paga quando o pagamento for feito.');
   m.status = MED_ST_.paga; m.pago_em = dataDe_(dia); m.pago_obs = String(q.obs || '').slice(0, 300);
   medHist_(m, ctx, 'Marcada como paga', dataTxt_(dia) + (m.pago_obs ? ' · ' + m.pago_obs : ''));
   a.T.update(m);

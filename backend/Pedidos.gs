@@ -51,13 +51,14 @@ function veTodos_(ctx) {
 function veValores_(ctx) {
   return pode_(ctx, ['financeiro', 'compras_cotar', 'compras_definir', 'compras_aprovar', 'compras_liberar']);
 }
-const CAMPOS_VALOR_ = ['valor_total', 'prazo_fat', 'vencimento', 'forma_pagto', 'pago_em', 'excecao_orc', 'nf_valor'];
+const CAMPOS_VALOR_ = ['valor_total', 'prazo_fat', 'vencimento', 'forma_pagto', 'pago_em', 'excecao_orc', 'nf_valor', 'parcelas'];
 const ARQ_VALOR_ = ['ORC', 'COMPROVANTE', 'BOLETO', 'OC'];
 const tiraValores_ = s => String(s).replace(/R\$\s?-?\d[\d.]*(,\d+)?/g, 'R$ •••');
 function semValores_(o) {
   CAMPOS_VALOR_.forEach(k => { if (k in o) o[k] = ''; });
   if (o.historico) o.historico = tiraValores_(o.historico);
   if (o.nf_alerta) o.nf_alerta = tiraValores_(o.nf_alerta);
+  if (o.cli_decisao_json) { try { const d = JSON.parse(o.cli_decisao_json); delete d.valor; delete d.parcelas; if (d.condicao) d.condicao = tiraValores_(d.condicao); o.cli_decisao_json = JSON.stringify(d); } catch (e) { o.cli_decisao_json = ''; } }
   return o;
 }
 function encerradoParaEstoque_(p) {
@@ -80,8 +81,8 @@ function obraDados_(q, ctx) {
     obra: { id: String(ctx.obra.id), nome: ctx.obra.nome, sigla: ctx.obra.sigla, endereco: ctx.obra.endereco },
     permissoes: ctx.admin ? Object.keys(PERMISSOES) : ctx.perms,
     materiais: obraTab_(ctx, 'Materiais').all().map(pub_),
-    fornecedores: obraTab_(ctx, 'Fornecedores').all().map(pub_),
-    frentes: obraTab_(ctx, 'Frentes').all().map(pub_),
+    fornecedores: obraTab_(ctx, 'Fornecedores').all().map(pub_).map(f => ctx.admin || pode_(ctx, ['compras_cotar', 'compras_definir', 'compras_aprovar', 'compras_liberar', 'cad_fornecedores', 'financeiro']) ? f : { codigo: f.codigo, nome: f.nome, ativo: f.ativo }),
+    frentes: obraTab_(ctx, 'Frentes').all().map(pub_).map(f => ctx.admin || pode_(ctx, ['orc_ver', 'orc_gerir']) ? f : (r => { ['preco', 'custo_direto', 'adm_local', 'indiretas', 'tributos', 'contrato'].forEach(k => delete r[k]); return r; })(Object.assign({}, f))),
     unidades: central_('Unidades').all().map(r => String(r.unidade).trim()).filter(Boolean),
     gerenciada: (g => g ? { cliente: g.cli.nome } : null)(obraGerenciada_(ctx.obra.id)),
     regras: { min: num_(c.MIN_ORCAMENTOS) || 1, faixas: String(c.REGRAS_ORCAMENTO || ''), prazo: num_(c.PRAZO_FATURADO_PADRAO) || 30 }
@@ -182,6 +183,7 @@ function pedidoCotar_(q, ctx) {
     pastaPedido_(ctx, p);
     p.status = 'Em cotação';
     p.cotado_a = (p.cotado_a ? p.cotado_a + ' | ' : '') + todos.join(', ') + ' (' + hoje_() + ')';
+    p.cotado_cods = String(p.cotado_cods || '').split(',').filter(Boolean).concat(fs.map(f => String(f.codigo))).filter((c, i, a) => a.indexOf(c) === i).join(',');
     hist_(p, ctx, 'Cotação enviada a ' + todos.join(', ') + (sem.length ? ' (sem e-mail, por link/WhatsApp: ' + sem.join(', ') + ')' : ''));
     salvar_(ctx, p);
   });
@@ -207,7 +209,7 @@ function orcamentoSalvar_(q, ctx) {
   o.fornecedor_cod = f.codigo;
   o.fornecedor = f.nome;
   const op = lerOpcoes_(q);
-  o.valor = op ? op.valor : q.valor === '' || q.valor == null ? '' : num_(q.valor);
+  o.valor = op ? op.valor : q.valor === '' || q.valor == null ? '' : valorDigitado_(q.valor);
   o.prazo_entrega = String(q.prazo_entrega || '').trim();
   o.condicao = op ? op.condicao : String(q.condicao || '').trim();
   o.opcoes_json = op ? JSON.stringify(op.opcoes) : '';
@@ -241,7 +243,7 @@ function pedidoDefinir_(q, ctx) {
   const orcs = obraTab_(ctx, 'Orcamentos').all().filter(x => x.pedido === p.numero);
   const o = orcs.find(x => String(x.id) === String(q.orcamento));
   if (!o) throw new Error('Escolha o orçamento vencedor.');
-  const valor = num_(q.valor !== '' && q.valor != null ? q.valor : o.valor);
+  const valor = valorDigitado_(q.valor !== '' && q.valor != null ? q.valor : o.valor);
   if (!(valor > 0)) throw new Error('Informe o valor total da compra.');
 
   const nForn = Object.keys(orcs.reduce((a, x) => { a[x.fornecedor_cod || x.fornecedor] = 1; return a; }, {})).length;
@@ -258,7 +260,9 @@ function pedidoDefinir_(q, ctx) {
   p.fornecedor = o.fornecedor;
   p.valor_total = valor;
   p.condicao = direto ? 'Faturamento direto' : 'Faturado';
-  p.prazo_fat = direto ? '' : (parseInt(q.prazo_fat, 10) || num_(config_().PRAZO_FATURADO_PADRAO) || 30);
+  const pz = parseInt(q.prazo_fat, 10);   // 0 dias (vence na emissão da nota) é prazo válido, não "vazio"
+  p.prazo_fat = direto ? '' : (isNaN(pz) || pz < 0 ? (num_(config_().PRAZO_FATURADO_PADRAO) || 30) : pz);
+  p.devolvido_em = ''; p.devolvido_motivo = '';
   p.previsao = dataDe_(q.previsao);
   p.excecao_orc = exc ? exc + ' (' + ctx.u.nome + ', ' + hoje_() + ')' : '';
   const vals = q.valores || {};
@@ -267,7 +271,7 @@ function pedidoDefinir_(q, ctx) {
     if (vals[i.item] !== undefined && vals[i.item] !== '') { i.valor_unit = num_(vals[i.item]); I.update(i); }
   });
   p.status = 'Aguardando aprovação';
-  hist_(p, ctx, 'Compra definida: ' + p.fornecedor + ' ' + brl_(valor) + ' · ' + p.condicao + (p.prazo_fat ? ' ' + p.prazo_fat + ' dias' : '') +
+  hist_(p, ctx, 'Compra definida: ' + p.fornecedor + ' ' + brl_(valor) + ' · ' + p.condicao + (p.prazo_fat !== '' ? ' ' + p.prazo_fat + ' dias' : '') +
     (exc ? ' · EXCEÇÃO à regra de ' + min + ' orçamentos: ' + exc : ''));
   if (q.aprovar && pode_(ctx, 'compras_aprovar')) aprovar_(ctx, p);
   salvar_(ctx, p);
@@ -311,11 +315,33 @@ function pedidoDevolver_(q, ctx) {
   if (p.status !== 'Aguardando aprovação') throw new Error('Pedido não está aguardando aprovação.');
   const motivo = String(q.motivo || '').trim();
   if (!motivo) throw new Error('Informe o motivo.');
+  const forn = p.fornecedor, valor = p.valor_total;
   ['fornecedor_cod', 'fornecedor', 'valor_total', 'condicao', 'prazo_fat', 'previsao', 'excecao_orc'].forEach(k => { p[k] = ''; });
   p.status = 'Em cotação';
+  // só ficam gravados se a aba Pedidos tiver as colunas devolvido_em/devolvido_motivo (aviso do sino em Notificacoes.gs)
+  p.devolvido_em = new Date();
+  p.devolvido_motivo = motivo;
   hist_(p, ctx, 'Devolvido para cotação: ' + motivo);
   salvar_(ctx, p);
-  return { msg: 'Pedido voltou para cotação.' };
+  const avisado = avisarDevolucao_(ctx, p, motivo, forn, valor);
+  log_(ctx, 'pedido_devolver', p.numero + ' ' + motivo);
+  return { msg: 'Pedido voltou para cotação.' + (avisado ? ' Compras foi avisado por e-mail.' : '') };
+}
+
+/* compra devolvida pelo aprovador: quem define compras recebe o motivo por e-mail (o sino sozinho não mostrava) */
+function avisarDevolucao_(ctx, p, motivo, forn, valor) {
+  const us = central_('Usuarios').all().filter(u => sim_(u.ativo) && u.email && String(u.id) !== String(ctx.u.id) && !sim_(u.admin) &&
+    (permsDe_(u, ctx.obra.id) || []).indexOf('compras_definir') >= 0);
+  if (!us.length) return false;
+  const c = config_();
+  const url = c.APP_URL ? String(c.APP_URL).replace(/\/?$/, '/') + '?obra=' + encodeURIComponent(ctx.obra.id) + '#/pedido/' + encodeURIComponent(p.numero) : '';
+  const intro = h_(ctx.u.nome) + ' <b>devolveu a compra</b> abaixo para cotação.<br>Motivo: <b>' + h_(motivo) + '</b>' +
+    (forn ? '<br>Compra que estava definida: ' + h_(forn) + (num_(valor) > 0 ? ' · ' + brl_(valor) : '') : '') +
+    (url ? '<br><a href="' + url + '">Abrir no app para refazer a compra</a>' : '');
+  try {
+    enviar_(us.map(u => u.email).join(','), 'Devolvido · ' + ctx.obra.nome + ' ' + tag_([p]), emailHtml_('Compra devolvida pelo aprovador', intro, linhasEmail_(ctx, [p]), true));
+    return true;
+  } catch (e) { log_(ctx, 'email_falhou', p.numero + ' · devolução · ' + e.message); return false; }
 }
 
 /* ---------- financeiro ---------- */
@@ -350,18 +376,33 @@ function pedidoPagar_(q, ctx) {
   return { msg: 'Pagamento registrado.' + (antecipado ? ' Entrega liberada' + (avisado ? ' e fornecedor avisado com o comprovante.' : '. Fornecedor sem e-mail: envie o link pelo WhatsApp.') : avisado ? ' Comprovante enviado ao fornecedor.' : '') };
 }
 
-function registrarNF_(ctx, p, numero, data) {
-  p.nf_numero = String(numero || '').trim() || p.nf_numero || 's/ nº';
+/* entrega: a nota veio num recebimento. Outra nota (número diferente) de uma entrega parcial não substitui a anterior:
+ * os números ficam juntos ("1001, 1002") e, se o pedido faturado já estava pago, volta para "a pagar" e avisa o financeiro.
+ * Sem entrega (Corrigir NF, portal do fornecedor) continua substituindo o número. */
+function registrarNF_(ctx, p, numero, data, entrega) {
+  const novo = String(numero || '').trim();
+  const nfs = String(p.nf_numero || '').split(/\s*,\s*/).filter(x => x && x !== 's/ nº');
+  const outra = !!(entrega && novo && nfs.length && nfs.indexOf(novo) < 0);
+  const reabre = outra && p.condicao === 'Faturado' && p.fin === 'Pago';
+  const repetida = !!(entrega && novo && nfs.length > 1 && nfs.indexOf(novo) >= 0);   // mesma nota de novo: não desfaz a lista
+  const emAberto = (outra && p.fin === 'A pagar') || repetida;
+  p.nf_numero = outra ? nfs.concat(novo).join(', ') : repetida ? nfs.join(', ') : (novo || p.nf_numero || 's/ nº');
   p.nf_em = dataDe_(data) || new Date();
   if (p.condicao === 'Faturado') {
     const v = new Date(p.nf_em.getTime());
     v.setDate(v.getDate() + (num_(p.prazo_fat) || 0));
-    p.vencimento = v;
+    // nota anterior ainda não paga: fica o vencimento mais cedo
+    const ant = p.vencimento ? new Date(p.vencimento) : null;
+    if (!(emAberto && ant && !isNaN(ant.getTime()) && ant < v)) p.vencimento = v;
   }
+  if (reabre) p.fin = 'A pagar';
   const encaminha = p.fin === 'Aguardando NF';
   if (encaminha) p.fin = 'A pagar';
-  hist_(p, ctx, 'Nota fiscal ' + p.nf_numero + ' registrada' + (encaminha ? ' → financeiro (a pagar)' : ''));
-  if (encaminha) avisarFinanceiro_(ctx, p, 'Nota fiscal recebida — vencimento ' + (p.vencimento ? Utilities.formatDate(p.vencimento, tz_(), 'dd/MM/yyyy') : '-'));
+  const venc = p.vencimento ? Utilities.formatDate(new Date(p.vencimento), tz_(), 'dd/MM/yyyy') : '-';
+  hist_(p, ctx, 'Nota fiscal ' + (outra ? novo + ' (nova nota de entrega parcial)' : p.nf_numero) + ' registrada' +
+    (encaminha ? ' → financeiro (a pagar)' : reabre ? ' → financeiro (a pagar; a nota anterior já estava paga)' : ''));
+  if (encaminha) avisarFinanceiro_(ctx, p, 'Nota fiscal recebida — vencimento ' + venc);
+  else if (reabre) avisarFinanceiro_(ctx, p, 'Nova nota fiscal ' + novo + ' de entrega parcial — vencimento ' + venc);
 }
 
 function pedidoNF_(q, ctx) {
@@ -413,7 +454,8 @@ function conferirNF_(ctx, p, k, valor, recebendo) {
 function nfConferir_(ctx, p, q, recebendo) {
   const k = nfeChave_(q.nf_chave);
   if (!k) return [];
-  const valor = num_(q.nf_valor), al = conferirNF_(ctx, p, k, valor, recebendo), ch = 'NFe' + k.chave;   // "NFe" na frente: a planilha não vira número
+  // valor com ponto de milhar ("1.234" = mil duzentos e trinta e quatro) como no resto do app
+  const valor = orcNum_(q.nf_valor), al = conferirNF_(ctx, p, k, valor, recebendo), ch = 'NFe' + k.chave;   // "NFe" na frente: a planilha não vira número
   if (String(p.nf_chave || '').split(' ').indexOf(ch) < 0) p.nf_chave = [p.nf_chave, ch].filter(Boolean).join(' ');
   if (valor > 0) p.nf_valor = valor;
   if (!String(q.nf_numero || '').trim()) q.nf_numero = k.numero;
@@ -469,12 +511,15 @@ function pedidoReceber_(q, ctx) {
     frente = fg.nome;
     if (!p.frente) { p.frente = fg.nome; hist_(p, ctx, 'Material vinculado à frente ' + fg.nome + ' no recebimento'); }
   }
-  its.forEach(i => {
-    const qtd = num_(qs[i.item]);
-    if (!(qtd > 0)) return;
-    const falta = num_(i.qtd) - num_(i.qtd_recebida);
-    if (qtd > falta + 1e-9) throw new Error('Item ' + i.item + ' (' + i.descricao + '): recebendo ' + qtd + ', mas faltam só ' + falta + '.');
-    i.qtd_recebida = num_(i.qtd_recebida) + qtd;
+  // primeiro confere todos os itens: um erro em qualquer um não pode deixar os anteriores gravados pela metade
+  const receber = its.map(i => ({ i: i, qtd: num_(qs[i.item]) })).filter(x => x.qtd > 0);
+  receber.forEach(x => {
+    const falta = num_(x.i.qtd) - num_(x.i.qtd_recebida);
+    if (x.qtd > falta + 1e-9) throw new Error('Item ' + x.i.item + ' (' + x.i.descricao + '): recebendo ' + qfmt_(x.qtd) + ', mas faltam só ' + qfmt_(Math.max(0, falta)) + '.');
+  });
+  receber.forEach(x => {
+    const i = x.i, qtd = x.qtd;
+    i.qtd_recebida = qarr_(num_(i.qtd_recebida) + qtd);
     I.update(i);
     agora.push({ qtd: qtd, valor_unit: i.valor_unit });
     const id = Utilities.getUuid().slice(0, 8);
@@ -489,14 +534,15 @@ function pedidoReceber_(q, ctx) {
   obraTab_(ctx, 'Estoque').insertMany(movs);
   if (q.foto && q.foto.b64) salvarArquivo_(ctx, p, 'FOTO', q.foto, 'recebimento');
   if (q.nf && q.nf.b64) salvarArquivo_(ctx, p, 'NF', q.nf, 'recebimento');
-  if (String(q.nf_numero || '').trim() || (q.nf && q.nf.b64)) registrarNF_(ctx, p, q.nf_numero, q.nf_data);
+  if (String(q.nf_numero || '').trim() || (q.nf && q.nf.b64)) registrarNF_(ctx, p, q.nf_numero, q.nf_data, true);
 
   const completo = its.every(i => num_(i.qtd_recebida) >= num_(i.qtd) - 1e-9);
-  const txt = recs.map(r => r.qtd + ' ' + r.unidade + ' ' + r.descricao).join('; ');
+  const txt = recs.map(r => qfmt_(r.qtd) + ' ' + r.unidade + ' ' + r.descricao).join('; ');
   if (completo || q.encerrar) {
     p.entrega = 'Recebido';
     p.recebido_em = quando;
     hist_(p, ctx, (completo ? 'Recebimento total' : 'Recebimento ENCERRADO com falta (' + String(q.obs || 'sem motivo') + ')') + (txt ? ': ' + txt : ''));
+    if (!completo) valorEncerrado_(ctx, p, its);
   } else {
     p.entrega = 'Recebido parcial';
     hist_(p, ctx, 'Recebimento parcial: ' + txt);
@@ -505,6 +551,30 @@ function pedidoReceber_(q, ctx) {
   salvar_(ctx, p);
   log_(ctx, 'pedido_receber', p.numero + ' ' + txt);
   return { msg: (p.entrega === 'Recebido' ? 'Recebimento concluído.' : 'Recebimento parcial registrado.') + nfMsg_(ctx, al), alertas: nfAlertasVer_(ctx, al) };
+}
+
+/* encerrado com falta: o valor a pagar passa a ser o do que foi entregue (proporcional aos preços dos itens,
+ * para manter frete/desconto do total). Já pago: não mexe no valor, só avisa o financeiro da diferença. */
+function valorEncerrado_(ctx, p, its) {
+  const total = num_(p.valor_total);
+  if (!(total > 0)) return;
+  const comPreco = its.every(i => num_(i.valor_unit) > 0);
+  const pedido = its.reduce((s, i) => s + num_(i.qtd) * num_(i.valor_unit), 0);
+  const entregue = its.reduce((s, i) => s + num_(i.qtd_recebida) * num_(i.valor_unit), 0);
+  if (!comPreco || !(pedido > 0)) {
+    hist_(p, ctx, 'Encerrado com falta: confira o valor a pagar (' + brl_(total) + ' é o do pedido inteiro; os itens não têm preço unitário para calcular o entregue)');
+    return;
+  }
+  const novo = Math.round(total * entregue / pedido * 100) / 100;
+  if (Math.abs(novo - total) < 0.01) return;
+  if (p.fin === 'Pago' || p.fin === 'Aguardando pagamento') {
+    hist_(p, ctx, 'Encerrado com falta: entregue vale ' + brl_(novo) + ', pedido ' + brl_(total) + (p.fin === 'Pago' ? ' (já pago — pedir crédito ou devolução ao fornecedor)' : ''));
+    if (p.fin === 'Pago') avisarFinanceiro_(ctx, p, 'Encerrado com falta após o pagamento: entregue vale ' + brl_(novo) + ', pago ' + brl_(total));
+    return;
+  }
+  p.valor_total = novo;
+  hist_(p, ctx, 'Encerrado com falta: valor a pagar ajustado de ' + brl_(total) + ' para ' + brl_(novo) + ' (o que foi entregue)');
+  if (p.fin === 'A pagar') avisarFinanceiro_(ctx, p, 'Encerrado com falta: pagar ' + brl_(novo) + ' (pedido era ' + brl_(total) + ')');
 }
 
 function pedidoCancelar_(q, ctx) {
@@ -528,6 +598,7 @@ function arquivoAnexar_(q, ctx) {
   const p = achar_(ctx, q.pedido);
   if (!veTodos_(ctx) && String(p.solicitante_id) !== String(ctx.u.id)) throw new Error('Você só pode anexar nos seus pedidos.');
   const tipo = ['ORC', 'NF', 'BOLETO', 'COMPROVANTE', 'FOTO', 'OUTRO'].indexOf(q.tipo) >= 0 ? q.tipo : 'OUTRO';
+  if (ARQ_VALOR_.indexOf(tipo) >= 0 && !veValores_(ctx)) throw new Error('Só compras ou financeiro anexam ' + tipo + '.');
   salvarArquivo_(ctx, p, tipo, q.arquivo, 'anexo');
   hist_(p, ctx, 'Arquivo anexado (' + tipo + '): ' + (q.arquivo && q.arquivo.nome || ''));
   salvar_(ctx, p);
@@ -570,8 +641,19 @@ function pastaPedido_(ctx, p) {
 function salvarArquivo_(ctx, p, tipo, arq, origem) {
   if (!arq || !arq.b64) throw new Error('Arquivo vazio.');
   if (arq.b64.length > 14000000) throw new Error('Arquivo maior que ~10 MB.');
-  const blob = Utilities.newBlob(Utilities.base64Decode(arq.b64), arq.mime || 'application/octet-stream', tipo + '_' + stamp_() + '_' + limpa_(arq.nome));
+  const bytes = Utilities.base64Decode(arq.b64);
+  const blob = Utilities.newBlob(bytes, mimeSeguro_(bytes, arq.mime), tipo + '_' + stamp_() + '_' + limpa_(arq.nome));
   return salvarBlob_(ctx, p, tipo, blob, arq.nome, origem);
+}
+/* só PDF e imagem comum abrem no navegador; o resto vai como arquivo para baixar (o tipo informado pelo envio não vale sozinho) */
+function mimeSeguro_(bytes, mime) {
+  const h = [].slice.call(bytes || [], 0, 12).map(b => b & 255), t = String(mime || '').toLowerCase();
+  const ini = s => s.every((x, i) => h[i] === x);
+  if (ini([0x25, 0x50, 0x44, 0x46])) return 'application/pdf';
+  if (ini([0xFF, 0xD8, 0xFF])) return 'image/jpeg';
+  if (ini([0x89, 0x50, 0x4E, 0x47])) return 'image/png';
+  if (ini([0x52, 0x49, 0x46, 0x46]) && h[8] === 0x57 && h[9] === 0x45) return 'image/webp';
+  return /^(text\/html|image\/svg|application\/(javascript|xhtml))/.test(t) || !t ? 'application/octet-stream' : (/^(application\/pdf|image\/)/.test(t) ? 'application/octet-stream' : t.slice(0, 100));
 }
 function salvarBlob_(ctx, p, tipo, blob, nome, origem) {
   const f = pastaPedido_(ctx, p).createFile(blob);

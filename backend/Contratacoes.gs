@@ -386,6 +386,7 @@ function empPropRota_(q) {
       const c = ctx.ctc, p = ctx.prop;
       if (c.status !== CTC_ST_.cot) throw new Error(c.status === CTC_ST_.rasc ? 'A concorrência ainda não foi aberta.' : 'A concorrência está fechada para propostas (' + c.status.toLowerCase() + ').');
       if (p.status === PE_ST_.des) throw new Error('A sua participação nesta concorrência foi encerrada. Fale com a Size.');
+      if (c.prazo_resposta && ymd_(c.prazo_resposta) && ymd_(c.prazo_resposta) < hojeYmd_()) throw new Error('O prazo para enviar proposta terminou em ' + dataTxt_(ymd_(c.prazo_resposta)) + '. Fale com a Size.');
       ctcGravarProposta_(ctx, c, p, q, 'Empreiteiro');
       return { msg: 'Proposta enviada. Obrigado! Dá para corrigir enquanto a concorrência estiver aberta.' };
     }

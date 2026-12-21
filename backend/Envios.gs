@@ -34,9 +34,10 @@ function cliEnvio_(q, ctx) {
   const original = envNomeLimpo_(a.nome || 'arquivo').slice(0, 120), pastaOrig = envNomeLimpo_(q.pasta).slice(0, 80);
   const destino = envSub_(obra ? envPastaObra_(obra).pasta : envPastaCliente_(c), 'Enviados pelo cliente');
   const nome = hojeYmd_() + ' - ' + (pastaOrig ? pastaOrig + ' - ' : '') + original;
-  const f = destino.createFile(Utilities.newBlob(Utilities.base64Decode(b64), String(a.mime || 'application/octet-stream'), nome));
+  const bytes = Utilities.base64Decode(b64), mime = mimeSeguro_(bytes, a.mime);
+  const f = destino.createFile(Utilities.newBlob(bytes, mime, nome));
   const r = { id: 'EV-' + Utilities.getUuid().slice(0, 8), cliente_id: String(c.id), obra_id: obra, lote: String(q.lote || '').slice(0, 40), arquivo_id: f.getId(),
-    nome_original: original, pasta: pastaOrig, descricao: desc, mime: String(a.mime || ''), tamanho: Math.round(b64.length * 3 / 4),
+    nome_original: original, pasta: pastaOrig, descricao: desc, mime: mime, tamanho: Math.round(b64.length * 3 / 4),
     enviado_em: new Date(), enviado_por: ctx.u.nome, status: 'recebido' };
   central_('ClienteEnvios').insert(r);
   log_(ctx, 'cliente_envio', c.nome + ' · ' + (obra || 'sem obra') + ' · ' + original);
@@ -53,7 +54,8 @@ function cliEnvios_(q, ctx) {
   const ob = envObras_(), E = cliEmpsU_(ctx.cli, ctx.u);
   return {
     obras: E.map(e => ({ id: e.obra, nome: ob[e.obra] ? ob[e.obra].nome : e.obra })),
-    envios: central_('ClienteEnvios').all().filter(r => String(r.cliente_id) === String(ctx.cli.id)).map(r => envPub_(r, ob)).sort((a, b) => String(b.enviado_em).localeCompare(String(a.enviado_em)))
+    envios: central_('ClienteEnvios').all().filter(r => String(r.cliente_id) === String(ctx.cli.id) &&
+      (r.obra_id ? E.some(e => String(e.obra) === String(r.obra_id)) : (cliAcesso_(ctx.u).obras === 'todas' || String(r.enviado_por) === String(ctx.u.nome)))).map(r => envPub_(r, ob)).sort((a, b) => String(b.enviado_em).localeCompare(String(a.enviado_em)))
   };
 }
 

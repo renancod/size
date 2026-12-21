@@ -144,6 +144,8 @@ Sheet.prototype.setName = function (n) { this.nome = n; return this; };
     _logs: [], _fcm: [], _fcmResp: null, _pastas: pastas, _cache: cache, _enviados: enviados, _threads: threads, _planilhas: planilhas, _arquivos: arquivos, Blob
   };
   G.console = console;
+  // os testes antigos usam a senha provisória direto; o teste da trava apaga esta marca
+  G.TESTE_SEM_TROCA_ = true;
 
   const ctx = vm.createContext(G);
   const dir = path.join(__dirname, '..', 'backend');

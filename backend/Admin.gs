@@ -88,18 +88,25 @@ function adminUsuarioSalvar_(q, ctx) {
   if (d.orcamentos !== undefined) u.orcamentos = BASE_NIVEIS.indexOf(d.orcamentos) >= 0 ? d.orcamentos : '';
   if (d.topografia !== undefined) u.topografia = TOPO_NIVEIS.indexOf(d.topografia) >= 0 ? d.topografia : '';
   if (d.empreiteiros !== undefined) u.empreiteiros = EMP_NIVEIS.indexOf(d.empreiteiros) >= 0 ? d.empreiteiros : '';
+  // acesso só para obra que existe (confere antes de gravar qualquer coisa)
+  const obras = q.acessos ? central_('Obras').all() : [];
+  if (q.acessos) [].concat(q.acessos).filter(a => a && a.obra_id).forEach(a => {
+    if (!obras.some(x => String(x.id) === String(a.obra_id))) throw new Error('Obra não encontrada (' + a.obra_id + '). Atualize a tela e tente de novo.');
+  });
   if (novo) U.insert(u); else U.update(u);
 
   if (q.acessos) {
-    const obras = central_('Obras').all(), A = central_('Acessos');
+    const A = central_('Acessos');
     A.removeWhere(a => String(a.usuario_id) === String(u.id));
-    A.insertMany([].concat(q.acessos).filter(a => a && a.obra_id && (a.permissoes || []).length).map(a => {
-      const o = obras.find(x => String(x.id) === String(a.obra_id));
-      return {
-        usuario_id: u.id, usuario: u.nome, obra_id: a.obra_id, obra: o ? o.nome : '', perfil: a.perfil || 'Personalizado',
-        permissoes: [].concat(a.permissoes).filter(p => PERMISSOES[p]).join(',')
-      };
-    }));
+    // só permissões conhecidas (hasOwnProperty: '__proto__', 'toString'... não contam)
+    A.insertMany([].concat(q.acessos).filter(a => a && a.obra_id)
+      .map(a => ({ a: a, perms: [].concat(a.permissoes || []).filter(permValida_) })).filter(x => x.perms.length).map(x => {
+        const a = x.a, o = obras.find(y => String(y.id) === String(a.obra_id));
+        return {
+          usuario_id: u.id, usuario: u.nome, obra_id: a.obra_id, obra: o.nome, perfil: a.perfil || 'Personalizado',
+          permissoes: x.perms.join(',')
+        };
+      }));
   }
   log_(ctx, novo ? 'usuario_criar' : 'usuario_editar', u.login);
   return { msg: (novo ? 'Usuário criado: ' : 'Usuário salvo: ') + u.login + '.', id: u.id };
@@ -198,13 +205,16 @@ function adminConfigSalvar_(q, ctx) {
   return { msg: 'Configurações salvas.' };
 }
 
+/* permissão conhecida de verdade (não aceita nomes herdados do objeto, como '__proto__' ou 'toString') */
+function permValida_(p) { return Object.prototype.hasOwnProperty.call(PERMISSOES, String(p)); }
+
 function adminPerfilSalvar_(q, ctx) {
   const P = central_('Perfis'), nome = String(q.perfil || '').trim();
   if (!nome) throw new Error('Informe o nome do perfil.');
   let p = P.all().find(x => norm_(x.perfil) === norm_(nome));
   const novo = !p;
   if (novo) p = { perfil: nome };
-  p.permissoes = [].concat(q.permissoes || []).filter(x => PERMISSOES[x]).join(',');
+  p.permissoes = [].concat(q.permissoes || []).filter(permValida_).join(',');
   p.descricao = String(q.descricao || p.descricao || '').trim();
   if (novo) P.insert(p); else P.update(p);
   return { msg: 'Perfil ' + nome + ' salvo. (Usuários já cadastrados mantêm as permissões atuais.)' };

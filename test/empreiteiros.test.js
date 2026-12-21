@@ -158,7 +158,7 @@ test('concorrência: empreiteiros pelo link, cliente aprova no portal, Size dá 
   assert.ok(v.partes.every(p => p.assinado_em));
   assert.ok(v.partes[0].doc.startsWith('***'), 'CPF mascarado na verificação');
   // PDF final montado no app
-  t.sara('ass_final', { id: A.id, pdf: PDF });
+  t.sara('ass_final', { id: A.id, pdf: { nome: 'assinado.pdf', b64: Buffer.concat([Buffer.from(PDF.b64, 'base64'), Buffer.from('\n% página de assinaturas')]).toString('base64') } });   // original + página de assinaturas
   a = t.sara('ass_detalhe', { id: A.id }).assinatura;
   assert.ok(a.final);
   assert.equal(t.cliente('cli_contratacao', { id }).assinatura.status, 'Assinado');

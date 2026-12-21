@@ -205,7 +205,9 @@ function orcCalc_(ctx, calc) {
   const E = {};
   ['receita', 'custo_direto', 'adm_local', 'indiretas', 'tributos', 'lucro_orcado', 'receita_exec', 'custo_previsto', 'custo_real', 'custo_material', 'custo_mo', 'custo_fim', 'desvio', 'lucro_proj', 'falta_executar'].forEach(k => { E[k] = somaE(k); });
   E.tem = out.some(f => f.resumo.emp.tem);
-  E.pct = E.receita ? r2_(E.receita_exec / E.receita * 100) : 0;
+  // % da obra: cada frente pesa a sua receita; a frente sem preço de venda pesa o material + MO (não some do avanço)
+  const pesoT = out.reduce((t, f) => t + orcPesoFrente_(f.resumo), 0);
+  E.pct = E.receita && pesoT ? r2_(out.reduce((t, f) => t + orcPesoFrente_(f.resumo) * f.resumo.pct_exec, 0) / pesoT) : 0;
   E.margem_orcada = E.receita ? r2_(E.lucro_orcado / E.receita * 100) : 0;
   E.margem_proj = E.receita ? r2_(E.lucro_proj / E.receita * 100) : 0;
   return {
@@ -217,6 +219,9 @@ function orcCalc_(ctx, calc) {
     }
   };
 }
+
+/* peso da frente no avanço da obra (painel, relatório e cronograma): a receita; sem preço de venda, o material + MO */
+function orcPesoFrente_(R) { return num_(R.emp && R.emp.receita) > 0 ? num_(R.emp.receita) : num_(R.v_total); }
 
 /* o que as frentes de execução precisam (sem preços): serviços do orçamento e quanto ainda falta distribuir */
 function orcParaFrentes_(ctx, calc) {
@@ -303,16 +308,22 @@ function orcItensSalvar_(q, ctx) {
       if (v < 0) throw new Error('Valor negativo em ' + servico + '.');
       reg.unit_venda = x.unit_venda === '' ? '' : v;
     }
-    if (x.id) {
-      const ex = atuais.find(i => String(i.id) === String(x.id));
-      if (!ex) throw new Error('Serviço ' + servico + ' não pertence a esta frente.');
-      Object.assign(ex, reg); T.update(ex); mudados.push(ex);
-    } else {
-      if (atuais.concat(novos).some(i => norm_(i.servico) === norm_(servico) && norm_(i.codigo) === norm_(reg.codigo))) throw new Error(servico + ' já está no orçamento desta frente.');
-      novos.push(Object.assign({ id: 'OI-' + Utilities.getUuid().slice(0, 6), frente: f.codigo, ordem: ++ordem, ativo: 'Sim', criado_em: new Date(), criado_por: ctx.u.nome }, reg));
-    }
+    const ex = x.id ? atuais.find(i => String(i.id) === String(x.id)) : null;
+    if (x.id && !ex) throw new Error('Serviço ' + servico + ' não pertence a esta frente.');
+    if (ex) mudados.push({ ex: ex, reg: reg });
+    else novos.push(Object.assign({ id: 'OI-' + Utilities.getUuid().slice(0, 6), frente: f.codigo, ordem: ++ordem, ativo: 'Sim', criado_em: new Date(), criado_por: ctx.u.nome }, reg));
   });
   if (!novos.length && !mudados.length) throw new Error('Nada para salvar.');
+  // mesmo código + serviço de outra linha da frente, como ela fica depois desta gravação = repetido;
+  // na edição só confere se mudou o código ou o nome (repetidos antigos não travam a gravação dos valores)
+  const chave = i => norm_(i.codigo) + '|' + norm_(i.servico);
+  const final = atuais.map(i => { const m = mudados.find(p => p.ex === i); return { ref: i, c: chave(m ? m.reg : i) }; }).concat(novos.map(i => ({ ref: i, c: chave(i) })));
+  mudados.filter(m => chave(m.reg) !== chave(m.ex)).map(m => ({ ref: m.ex, c: chave(m.reg), servico: m.reg.servico }))
+    .concat(novos.map(i => ({ ref: i, c: chave(i), servico: i.servico }))).forEach(v => {
+      if (final.some(o => o.ref !== v.ref && o.c === v.c)) throw new Error(v.servico + ' já está no orçamento desta frente.');
+    });
+  // só grava depois de conferir todas as linhas: um erro no meio não deixa metade salva
+  mudados.forEach(m => { Object.assign(m.ex, m.reg); T.update(m.ex); });
   T.insertMany(novos);
   log_(ctx, 'orc_itens', f.codigo + ' ' + f.nome + ' · ' + novos.length + ' novo(s), ' + mudados.length + ' alterado(s)');
   return { msg: [novos.length ? plural_(novos.length, 'serviço incluído', 'serviços incluídos') : '', mudados.length ? plural_(mudados.length, 'serviço atualizado', 'serviços atualizados') : ''].filter(Boolean).join(' · ') + ' em ' + f.nome + '.', ids: novos.map(i => i.id) };

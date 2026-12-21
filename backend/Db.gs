@@ -33,7 +33,7 @@ const SCHEMA_CENTRAL = {
     // contrato anexado pela Size e o aceite do cliente pelo app (nome, data, arquivo assinado)
     'cliente_id', 'portal_modo', 'contrato_id', 'contrato_nome', 'aceite_json', 'portal_tipo', 'foto_id'],
   // considerações do cliente no orçamento (por item ou geral) e a resposta da Size
-  PropostaComentarios: ['id', 'proposta', 'numero', 'item', 'item_desc', 'tipo', 'texto', 'autor_tipo', 'autor', 'em', 'status', 'resposta', 'respondido_por', 'respondido_em'],
+  PropostaComentarios: ['id', 'proposta', 'numero', 'item', 'item_desc', 'tipo', 'texto', 'autor_tipo', 'autor', 'em', 'status', 'resposta', 'respondido_por', 'respondido_em', 'cliente_id'],
   // anexos do orçamento (cotações de terceiros etc.): valem para todas as revisões do número; cliente_ve = aparece no portal
   // arquivos que o cliente mandou pelo portal (com ou sem obra) e a marcação da Size (Envios.gs)
   ClienteEnvios: ['id', 'cliente_id', 'obra_id', 'lote', 'arquivo_id', 'nome_original', 'pasta', 'descricao', 'mime', 'tamanho', 'enviado_em', 'enviado_por', 'status',
@@ -70,7 +70,7 @@ const SCHEMA_OBRA = {
     'status', 'entrega', 'fin', 'cotado_a', 'fornecedor_cod', 'fornecedor', 'valor_total', 'condicao', 'prazo_fat', 'previsao',
     'excecao_orc', 'aprovado_por', 'aprovado_em', 'liberado_em', 'recebido_em', 'nf_numero', 'nf_em', 'vencimento',
     'forma_pagto', 'pago_em', 'pago_por', 'pasta_url', 'historico', 'atualizado_em', 'nf_chave', 'nf_valor', 'nf_alerta',
-    'motivo', 'autorizado_por', 'autorizado_em', 'parcelas', 'cli_enviado_em', 'cli_recomendado', 'cli_nota', 'cli_decisao_json', 'cli_recusa', 'forn_ciente_em'],
+    'motivo', 'autorizado_por', 'autorizado_em', 'parcelas', 'cli_enviado_em', 'cli_recomendado', 'cli_nota', 'cli_decisao_json', 'cli_recusa', 'forn_ciente_em', 'devolvido_em', 'devolvido_motivo', 'cotado_cods'],
   Itens: ['pedido', 'item', 'material_cod', 'descricao', 'unidade', 'qtd', 'qtd_recebida', 'valor_unit'],
   Orcamentos: ['id', 'pedido', 'fornecedor_cod', 'fornecedor', 'valor', 'prazo_entrega', 'condicao', 'arquivo_id', 'arquivo_url', 'origem', 'recebido_em', 'registrado_por', 'opcoes_json'],
   Fornecedores: ['codigo', 'nome', 'cnpj', 'contato', 'telefone', 'email', 'cidade', 'materiais', 'condicao', 'obs', 'ativo'],
@@ -255,7 +255,7 @@ Tabela_.prototype.all = function () {
 /* texto que o Google Planilhas trocaria por data ou número (código de item "1.1.1" vira 01/01/2001, "2.10" vira 2,1, "015/2026" vira data,
  * código de insumo "008" vira 8): vai com apóstrofo na frente, que força texto e não aparece na célula */
 const TEXTO_FORCADO_ = /^(\d+(\.\d+)+|\d{1,4}\/\d{4}|0\d+)$/;
-Tabela_.prototype.linha_ = function (o) { return this.head.map(c => { const v = o[c] == null ? '' : o[c]; return typeof v === 'string' && TEXTO_FORCADO_.test(v) ? "'" + v : v; }); };
+Tabela_.prototype.linha_ = function (o) { return this.head.map(c => { const v = o[c] == null ? '' : o[c]; return typeof v === 'string' && (TEXTO_FORCADO_.test(v) || /^[=+\-@]/.test(v)) ? "'" + v : v; }); };
 Tabela_.prototype.insert = function (o) { return this.insertMany([o])[0]; };
 Tabela_.prototype.insertMany = function (lista) {
   if (!lista.length) return lista;
@@ -306,11 +306,11 @@ function stamp_() { return Utilities.formatDate(new Date(), tz_(), 'yyyyMMdd-HHm
 function norm_(s) { return String(s == null ? '' : s).trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
 function sim_(v) { return v === true || /^(sim|s|true|1|x|yes)$/i.test(String(v).trim()); }
 function num_(x) {
-  if (typeof x === 'number') return x;
+  if (typeof x === 'number') return isFinite(x) ? x : 0;
   let s = String(x == null ? '' : x).trim().replace(/[R$\s]/g, '');
   if (s.indexOf(',') >= 0) s = s.replace(/\./g, '').replace(',', '.');
   const n = Number(s);
-  return isNaN(n) ? 0 : n;
+  return isFinite(n) ? n : 0;
 }
 function h_(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 function limpa_(t) { return String(t || 'arquivo').replace(/[^\w.\- ]/g, '_').slice(0, 80); }

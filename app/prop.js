@@ -131,7 +131,12 @@ function ppLigarAcoes(d) {
     perder: () => modal('Orçamento perdido', '<label>Motivo<input name="m" required minlength="3" placeholder="ex: preço acima do concorrente, prazo, cliente desistiu"></label>', { ok: 'Marcar como perdido', onOk: f => op('perder', { motivo: f.m.value }) }),
     reabrir: () => op('reabrir'),
     cancelar: () => { if (confirm('Cancelar o orçamento ' + p.rotulo + '?')) op('cancelar'); },
-    revisao: async () => { const r = await api('prop_copiar', { id: p.id }); toast(r.msg); ir(r.id); },
+    revisao: async () => {
+      // orçamento já aceito pelo cliente: a revisão anula o aceite, então pede o motivo
+      if (!p.aceite) { const r = await api('prop_copiar', { id: p.id }); toast(r.msg); ir(r.id); return; }
+      modal('Nova revisão', '<p>O cliente já aceitou este orçamento. A revisão anula o aceite e ele terá de aceitar de novo.</p><label>Motivo da revisão<input name="m" required minlength="3"></label>',
+        { ok: 'Criar revisão', onOk: async f => { const r = await api('prop_copiar', { id: p.id, motivo: f.m.value }); toast(r.msg); ir(r.id); } });
+    },
     copiar: async () => { await salvarAntes(); const r = await api('prop_copiar', { id: p.id, novo: true }); toast(r.msg); ir(r.id); },
     precos: async () => { await salvarAntes(); toast((await api('prop_precos', { id: p.id })).msg); await bpCarregar(true); recarrega(); },
     excluir: async () => { if (!confirm('Excluir o orçamento ' + p.rotulo + '? Não dá para desfazer.')) return; toast((await api('prop_excluir', { id: p.id })).msg); location.hash = '#/orc/orcamentos'; },
@@ -159,7 +164,7 @@ function ppAnexosHtml(d) {
 }
 /* abre o anexo: PDF e imagem numa aba nova; os demais baixam */
 async function ppAnxAbrir(acao, dados) {
-  const r = await api(acao, dados), bytes = Uint8Array.from(atob(r.b64), c => c.charCodeAt(0)), blob = new Blob([bytes], { type: r.mime });
+  const r = await api(acao, dados), bytes = Uint8Array.from(atob(r.b64), c => c.charCodeAt(0)), blob = new Blob([bytes], { type: (x => /^(application\/pdf|image\/(jpeg|png|webp|gif))$/.test(x) ? x : 'application/octet-stream')(r.mime) });
   if (/pdf|^image\//.test(r.mime)) { const u = URL.createObjectURL(blob), w = window.open(u, '_blank'); if (!w) baixarBlob(blob, r.nome); setTimeout(() => URL.revokeObjectURL(u), 120000); }
   else baixarBlob(blob, r.nome);
 }

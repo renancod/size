@@ -656,6 +656,7 @@ function telaRedefinir(tk) {
 function sair(msg) {
   // o aparelho deixa de receber os avisos de quem saiu (a próxima pessoa que entrar registra de novo, se já tinha ativado)
   if (S.token && LS.get('cs_fcm')) api('push_remover', { fcm: LS.get('cs_fcm') }).catch(() => { });
+  if (S.token && !msg) api('sair').catch(() => { });   // o token deste aparelho deixa de valer no servidor
   LS.del('cs_fcm_reg'); LS.del('cs_fcm_u');
   S.token = ''; S.sess = null; S.dados = null; S.ped = null; S.adm = null;
   SNAP.clear(); rotaAtual = null;
@@ -781,10 +782,12 @@ const ETAPA_NOTIF = {
   exec_aviso: ['Aviso do engenheiro', 'alert'], exec_diario: ['Diário de obra', 'book'], exec_alerta: ['Alerta de produção', 'chart'], exec_revisar: ['Diário para revisar', 'file'],
   fvs_aprovar: ['FVS para aprovar', 'check'], fvs_devolvida: ['FVS devolvida', 'alert'], fvs_verificar: ['FVS para verificar', 'clip'],
   medicao_aprovar: ['Medição para aprovar', 'check'], medicao_devolvida: ['Medição devolvida', 'alert'], sinapi: ['SINAPI do mês novo', 'grid2'], prop_cli: ['Portal do cliente', 'eye'],
-  topo_nova: ['Topografia · demandas', 'tripod'], topo_amanha: ['Agenda de amanhã', 'calendar'], topo_adiada: ['Topografia · data mudada', 'calendar'], topo_concluida: ['Topografia · concluídas', 'check']
+  topo_nova: ['Topografia · demandas', 'tripod'], topo_amanha: ['Agenda de amanhã', 'calendar'], topo_adiada: ['Topografia · data mudada', 'calendar'], topo_concluida: ['Topografia · concluídas', 'check'],
+  topo_cancelada: ['Topografia · canceladas', 'tripod'], cli_envio: ['Arquivo do cliente', 'file'], cota_email: ['E-mails do dia', 'alert'], cota_tempo: ['Limite do Google', 'clock'],
+  outros: ['Outros avisos', 'alert']
 };
 // avisos só informativos: não contam no número do sino e somem quando abertos ou dispensados (Notificacoes.gs NOTIF_INFO_)
-const NOTIF_INFO = ['meu', 'pago', 'entrega', 'topo_concluida', 'topo_adiada'];
+const NOTIF_INFO = ['meu', 'pago', 'entrega', 'topo_concluida', 'topo_adiada', 'topo_cancelada', 'ass_ok'];
 const NOTIF = { itens: [], timer: null, primeira: true, conhecidos: new Set((() => { try { return JSON.parse(LS.get('cs_notif') || '[]'); } catch (e) { return []; } })()) };
 async function buscarNotif() {
   if (!S.token || !S.sess) return;
@@ -886,7 +889,8 @@ async function abrirNotif(i) {
   location.hash = i.rota || '#/pedido/' + enc(i.numero);
 }
 function painelNotif() {
-  const grupos = Object.keys(ETAPA_NOTIF).map(k => [k, NOTIF.itens.filter(i => i.etapa === k)]).filter(([, l]) => l.length);
+  // etapa sem rótulo no app (aviso novo do servidor) vai para "Outros avisos": nada some da lista
+  const grupos = Object.keys(ETAPA_NOTIF).map(k => [k, NOTIF.itens.filter(i => k === 'outros' ? !ETAPA_NOTIF[i.etapa] || i.etapa === 'outros' : i.etapa === k)]).filter(([, l]) => l.length);
   const variasObras = new Set(NOTIF.itens.map(i => i.obra)).size > 1;
   const perm = 'Notification' in window ? Notification.permission : 'indisponivel';
   const pp = pushPossivel(), ligado = pp && pushLigado();
@@ -919,7 +923,7 @@ async function verArquivo(id) {
   modal('Arquivo', '<div class="carregando"><span class="spin"></span></div>', { semRodape: true, larga: true });
   try {
     const a = await api('arquivo_ver', { id });
-    const bytes = Uint8Array.from(atob(a.b64), c => c.charCodeAt(0)), u = URL.createObjectURL(new Blob([bytes], { type: a.mime }));
+    const bytes = Uint8Array.from(atob(a.b64), c => c.charCodeAt(0)), u = URL.createObjectURL(new Blob([bytes], { type: (x => /^(application\/pdf|image\/(jpeg|png|webp|gif))$/.test(x) ? x : 'application/octet-stream')(a.mime) }));
     const img = /^image\//.test(a.mime);
     $('#modal .mcorpo').innerHTML = `<div class="acoes"><a class="btn" href="${u}" target="_blank" rel="noopener">Abrir</a><a class="btn sec" href="${u}" download="${esc(a.nome)}">Baixar</a></div>
       <small>${esc(a.nome)}</small>${img ? `<img class="visor-img" src="${u}" alt="">` : /pdf/.test(a.mime) ? `<iframe class="visor" src="${u}"></iframe>` : ''}`;
@@ -1441,7 +1445,7 @@ function nfLiga(f, p, valores) {
     const h = new Date(), meses = (h.getFullYear() - k.ano) * 12 + (h.getMonth() + 1 - k.mes);
     if (meses > 3) L.push(`Nota emitida em ${('0' + k.mes).slice(-2)}/${k.ano}, mais de 3 meses atrás.`);
     if (!['55', '65'].includes(k.modelo)) L.push('Este código não é de nota fiscal de produto.');
-    const v = num(f.nfv.value), tot = num(p.valor_total);
+    const vb = String(f.nfv.value || '').trim().replace(/[R$\s]/g, ''), v = /^\d{1,3}(\.\d{3})+$/.test(vb) ? Number(vb.replace(/\./g, '')) : num(vb), tot = num(p.valor_total);
     if (valores && v > 0 && tot > 0 && Math.abs(v - tot) > Math.max(1, tot * 0.01)) L.push(`Valor da nota ${brl(v)} diferente do pedido ${brl(tot)} (se for entrega parcial, pode ser só do que chegou).`);
     info.innerHTML = `<div class="aviso ${L.length ? 'warn' : 'ok'}"><b>NF ${esc(k.numero)}</b> · série ${esc(k.serie)} · ${('0' + k.mes).slice(-2)}/${k.ano} · CNPJ ${cnpjFmt(k.cnpj)}
       ${L.length ? '<br>' + L.join('<br>') + '<br><small>Pode confirmar mesmo assim: Compras recebe o aviso para resolver.</small>' : `<br>${cf ? 'Confere com o fornecedor do pedido.' : '<small>Fornecedor sem CNPJ no cadastro: não deu para conferir quem emitiu.</small>'}`}</div>`;
@@ -1505,6 +1509,8 @@ function mReceber(d) {
     onOk: async f => {
       const itens = {};
       d.itens.forEach(i => { const v = f['q_' + i.item].value; if (v) itens[i.item] = v; });
+      const passou = d.itens.find(i => itens[i.item] && num(itens[i.item]) > falta(i) + 1e-9);
+      if (passou) throw new Error(`${passou.descricao}: faltam só ${nf(falta(passou))} ${passou.unidade || ''} — confira a quantidade.`);
       if (f.encerrar.checked && !f.obs.value.trim()) throw new Error('Explique na observação por que o restante não virá.');
       return nfDepois(await api('pedido_receber', { numero: p.numero, itens, frente: f.frente.value, nf_numero: f.nfn.value, nf_data: f.nfd.value, nf_chave: f.nfch.value, nf_valor: f.nfv.value, nf: await lerArquivo(f.nf), foto: await lerArquivo(f.foto), obs: f.obs.value, encerrar: f.encerrar.checked }));
     }
@@ -1614,14 +1620,15 @@ async function extrato(i) {
 function mMov(tipo, itens) {
   const mats = S.dados.materiais.filter(m => ativo(m)), frentes = S.dados.frentes.filter(x => ativo(x, 'ativa'));
   const saldo = cod => { const x = itens.find(i => i.material_cod === cod); return x ? x.saldo : 0; };
+  const fora = tipo === 'Entrada' ? [] : itens.filter(i => !i.material_cod && String(i.chave || '')[0] === '#' && i.saldo > 0);
   const f = modal(tipo === 'Saída' ? 'Saída para frente de trabalho' : tipo === 'Entrada' ? 'Entrada avulsa' : 'Ajuste de estoque', `
-    <label>Material<select name="mat" required><option value="">Escolha…</option>${mats.map(m => `<option value="${esc(m.codigo)}">${esc(m.descricao)}${tipo !== 'Entrada' ? ' — saldo ' + nf(saldo(m.codigo)) + ' ' + esc(m.unidade || '') : ''}</option>`).join('')}</select></label>
+    <label>Material<select name="mat" required><option value="">Escolha…</option>${mats.map(m => `<option value="${esc(m.codigo)}">${esc(m.descricao)}${tipo !== 'Entrada' ? ' — saldo ' + nf(saldo(m.codigo)) + ' ' + esc(m.unidade || '') : ''}</option>`).join('')}${fora.length ? `<optgroup label="Fora do cadastro">${fora.map(i => `<option value="${esc(i.chave)}">${esc(i.descricao)} — saldo ${nf(i.saldo)} ${esc(i.unidade || '')}</option>`).join('')}</optgroup>` : ''}</select></label>
     ${tipo === 'Ajuste' ? '<label>Ajuste<select name="sinal"><option value="+">Somar ao saldo (+)</option><option value="-">Tirar do saldo (−)</option></select></label>' : ''}
     <label>Quantidade<input name="qtd" type="number" step="any" min="0" inputmode="decimal" required></label>
     ${tipo === 'Saída' ? `<label>Frente de trabalho<select name="frente" required><option value="">Escolha…</option>${frentes.map(x => `<option>${esc(x.nome)}</option>`).join('')}</select></label>` : ''}
     <label>Observação${tipo === 'Ajuste' ? ' (motivo)' : ' <small>(opcional)</small>'}<input name="obs" ${tipo === 'Ajuste' ? 'required' : ''} placeholder="${tipo === 'Entrada' ? 'ex: sobra da obra X, doação…' : ''}"></label>`, {
     ok: 'Registrar',
-    onOk: async f => { const r = await api('estoque_movimentar', { tipo, material_cod: f.mat.value, qtd: f.qtd.value, frente: f.frente?.value, sinal: f.sinal?.value, obs: f.obs.value }); toast(r.msg); vEstoque(); }
+    onOk: async f => { const ch = f.mat.value.startsWith('#'); const r = await api('estoque_movimentar', { tipo, material_cod: ch ? '' : f.mat.value, chave: ch ? f.mat.value : '', qtd: f.qtd.value, frente: f.frente?.value, sinal: f.sinal?.value, obs: f.obs.value }); toast(r.msg); vEstoque(); }
   });
   return f;
 }

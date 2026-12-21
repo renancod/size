@@ -121,6 +121,11 @@ function assCriar_(q, ctx) {
       email: email, telefone: String(p.telefone || '').trim().slice(0, 40), cliente_id: canal === 'portal' ? String(cli.id) : '', usuario_id: t === 'size' && p.usuario_id ? String(p.usuario_id) : '',
       ordem: Math.max(1, Math.round(num_(p.ordem) || i + 1)), status: 'aguardando' };
   });
+  const US = central_('Usuarios').all().filter(u => sim_(u.ativo) && !u.cliente_id);
+  partes.filter(p => p.tipo === 'size' && !p.usuario_id).forEach(p => {
+    const u = US.find(x => (p.email && norm_(x.email) === norm_(p.email)) || norm_(x.nome) === norm_(p.nome));
+    if (u) p.usuario_id = String(u.id);
+  });
   if (partes.length < 2) throw new Error('Inclua pelo menos duas partes para assinar.');
   if (!partes.some(p => p.tipo === 'size')) throw new Error('Inclua quem assina pela Size.');
   const file = pasta.createFile(Utilities.newBlob(bytes, 'application/pdf', 'PARA ASSINAR_' + stamp_() + '_' + limpa_(titulo) + '.pdf'));
@@ -157,7 +162,9 @@ function assAvisarVez_(ctx, a) {
       if (p.canal === 'portal') {
         const c = cliAchar_(p.cliente_id);
         if (c) {
-          const para = [c.email].concat(central_('Usuarios').all().filter(u => sim_(u.ativo) && u.email && String(u.cliente_id) === String(c.id)).map(u => u.email)).map(e => String(e || '').trim().toLowerCase()).filter((e, i, l) => /@/.test(e) && l.indexOf(e) === i);
+          // só os logins que acompanham esta obra e têm a área do documento (contratações, financeiro…) liberada
+          const para = [c.email].concat(central_('Usuarios').all().filter(u => sim_(u.ativo) && u.email && String(u.cliente_id) === String(c.id)
+            && cliEmpsU_(c, u).some(e => e.obra === String(a.obra_id) && assCliVe_(e.modulos, a))).map(u => u.email)).map(e => String(e || '').trim().toLowerCase()).filter((e, i, l) => /@/.test(e) && l.indexOf(e) === i);
           const link = (c.slug && c.publicado_em ? cliUrl_(c.slug) : cliUrl_('')) + '#/c/assinatura/' + encodeURIComponent(a.id) + '?o=' + encodeURIComponent(a.obra_id);
           if (para.length) assEmail_(para.join(','), 'Documento para assinar · ' + a.titulo, 'A ' + empresa_() + ' enviou um documento para você assinar no portal: <b>' + h_(a.titulo) + '</b> (obra ' + h_(a.obra_nome) + ').', link, 'Abrir o portal e assinar');
         }
@@ -187,7 +194,10 @@ function assRegistrar_(ctx, a, parteId, q, por) {
   if (!assDocOk_(doc)) throw new Error('CPF (ou CNPJ) inválido: confira os números.');
   if (!q.concordo) throw new Error('Marque que leu e concorda para assinar.');
   if (q.hash && String(q.hash).toLowerCase() !== String(a.hash).toLowerCase()) throw new Error('O documento mudou desde que você abriu. Abra de novo antes de assinar.');
-  const dg = doc.replace(/\D/g, '');
+  const dg = doc.replace(/\D/g, ''), cad = String(p.doc || '').replace(/\D/g, '');
+  if (cad.length === 11 && dg !== cad) throw new Error('O CPF não confere com o cadastrado para esta parte (' + p.nome + ').');
+  if (cad.length === 14 && dg.length === 14 && dg !== cad) throw new Error('O CNPJ não confere com o cadastrado para esta parte (' + p.nome + ').');
+  assOrigemViva_(ctx, a);
   p.status = 'assinado'; p.assinado_em = agora_(); p.assinado_iso = new Date().toISOString(); p.assinou_nome = nome.slice(0, 160);
   p.assinou_doc = dg.length === 11 ? empCpfFmt_(dg) : cliCnpj_(dg); p.por = por; p.ua = String(q.ua || '').slice(0, 220); p.aceite = ASS_ACEITE_; p.hash = a.hash;
   a.partes_json = JSON.stringify(L);
@@ -198,10 +208,17 @@ function assRegistrar_(ctx, a, parteId, q, por) {
   if (todos) assConcluido_(ctx, a); else assAvisarVez_(ctx, a);
   return { msg: todos ? 'Assinado. Todas as partes assinaram: o documento está valendo.' : 'Assinatura registrada. Agora é a vez de ' + L.filter(x => assVez_(L, x)).map(x => x.papel).join(' e ') + '.', concluido: todos, codigo: a.codigo };
 }
+/* o documento de origem não pode ter sido cancelado depois de mandado para assinatura */
+function assOrigemViva_(ctx, a) {
+  if (a.tipo !== 'contrato_emp' || !ctx.ss) return;
+  const c = obraTab_(ctx, 'Contratos').all().find(x => String(x.id) === String(a.ref));
+  if (!c || c.status === CTR_ST_.canc) throw new Error('O contrato deste documento foi cancelado: a assinatura não vale mais.');
+}
 function assRecusar_(ctx, a, parteId, motivo, por) {
   if (a.status !== ASS_ST_.ag) throw new Error('Este documento não está aguardando assinatura.');
   const L = assPartes_(a), p = L.find(x => x.id === String(parteId));
   if (!p || p.status !== 'aguardando') throw new Error('Parte não encontrada.');
+  if (!assVez_(L, p)) throw new Error('Ainda não é a sua vez: aguarde as partes anteriores assinarem.');
   const m = String(motivo || '').trim();
   if (m.length < 5) throw new Error('Explique o que precisa mudar.');
   p.status = 'recusado'; p.recusa = m.slice(0, 600); a.status = ASS_ST_.rec; a.motivo = p.papel + ' (' + p.nome + '): ' + m.slice(0, 400);
@@ -262,6 +279,7 @@ function assAssinarApp_(q, ctx) {
   if (!assPodeGerir_(ctx, a)) throw new Error('Você não tem permissão para assinar este documento pela Size.');
   const p = assPartes_(a).find(x => x.id === String(q.parte));
   if (!p || p.tipo !== 'size') throw new Error('Pelo app só se assina a parte da Size.');
+  // parte ligada a uma pessoa (ligada na criação pelo nome/e-mail): só ela assina; parte "Size Engenharia" (a empresa): quem gere o documento
   if (p.usuario_id && String(p.usuario_id) !== String(ctx.u.id)) throw new Error('Esta assinatura é de outra pessoa da Size (' + p.nome + ').');
   return assRegistrar_(ctx, a, p.id, q, 'app: ' + (ctx.u.login || ctx.u.nome));
 }
@@ -284,15 +302,16 @@ function assCancelar_(q, ctx) {
 /* PDF final (documento + página de assinaturas) montado no app depois que todos assinaram: fica no Drive e passa a ser o documento oficial */
 function assFinal_(q, ctx) {
   const a = assObraAchar_(ctx, q.id);
-  if (!assPodeVer_(ctx, a)) throw new Error('Sem permissão.');
+  if (!assPodeGerir_(ctx, a)) throw new Error('Sem permissão.');
   if (a.status !== ASS_ST_.ok) throw new Error('Ainda faltam assinaturas.');
   if (a.final_id) return { msg: 'PDF final já guardado.', ja: true };
   if (!q.pdf || !q.pdf.b64) throw new Error('PDF vazio.');
   const bytes = Utilities.base64Decode(q.pdf.b64);
   if (String.fromCharCode.apply(null, bytes.slice(0, 5).map(b => b & 255)) !== '%PDF-') throw new Error('O arquivo não é um PDF.');
+  if (bytes.length <= DriveApp.getFileById(a.arquivo_id).getBlob().getBytes().length) throw new Error('O PDF final tem de ser o documento original com a página de assinaturas.');
   const pasta = DriveApp.getFileById(a.arquivo_id).getParents ? (() => { const it = DriveApp.getFileById(a.arquivo_id).getParents(); return it.hasNext() ? it.next() : pastaObra_(ctx); })() : pastaObra_(ctx);
   const f = pasta.createFile(Utilities.newBlob(bytes, 'application/pdf', 'ASSINADO_' + a.codigo + '_' + limpa_(a.titulo) + '.pdf'));
-  a.final_id = f.getId(); a.final_hash = assHash_(bytes); assHist_(a, ctx.u.nome, 'PDF final com a página de assinaturas guardado', '');
+  a.final_id = f.getId(); a.final_hash = assHash_(bytes); a.final_por = String(ctx.u.id || ''); assHist_(a, ctx.u.nome, 'PDF final com a página de assinaturas guardado', '');
   central_('Assinaturas').update(a);
   try {
     if (a.tipo === 'contrato_emp') { const T = obraTab_(ctx, 'Contratos'), c = T.all().find(x => String(x.id) === String(a.ref)); if (c) { c.pdf_id = a.final_id; T.update(c); } }
@@ -337,7 +356,10 @@ function assExtRota_(q) {
   if (q.acao === 'ass_ext_dados') return { empresa: empresa_(), obra: a.obra_nome, titulo: a.titulo, tipo_txt: ASS_TIPOS_[a.tipo] || a.tipo, status: a.status, codigo: a.codigo, hash: a.hash, aceite: ASS_ACEITE_,
     eu: { id: p.id, papel: p.papel, nome: p.nome, doc: p.doc || '', status: p.status, vez: a.status === ASS_ST_.ag && assVez_(L, p), assinado_em: p.assinado_em || '' },
     partes: L.map(x => ({ papel: x.papel, nome: x.nome, status: x.status, assinado_em: x.assinado_em || '' })), verificar_url: assVerificarUrl_(a) };
-  if (q.acao === 'ass_ext_pdf') return assDoc_({ final: !!q.final }, ctx, a);
+  if (q.acao === 'ass_ext_pdf') {
+    if (a.status === ASS_ST_.canc || a.status === ASS_ST_.rec) throw new Error('Este documento foi ' + a.status.toLowerCase() + '. Aguarde a nova versão da Size.');
+    return assDoc_({ final: !!q.final }, ctx, a);
+  }
   const Lk = LockService.getScriptLock();
   Lk.waitLock(30000);
   try {
@@ -359,13 +381,17 @@ function assVerificar_(q) {
 }
 
 /* ---------- portal do cliente ---------- */
+/* área do portal que o login precisa ter para ver e assinar cada tipo de documento (login só de Cronograma, por exemplo, não assina) */
+const ASS_MODS_CLI_ = { contrato_emp: ['contratacoes'], medicao: ['financeiro'], contrato_cli: ['contratacoes', 'financeiro', 'documentos'] };
+function assCliVe_(mods, a) { return (ASS_MODS_CLI_[a.tipo] || ['contratacoes']).some(m => (mods || []).indexOf(m) >= 0); }
 function cliAssListar_(q, ctx) {
-  return { assinaturas: central_('Assinaturas').all().filter(a => String(a.obra_id) === String(ctx.obra.id) && a.status !== ASS_ST_.canc && assPartes_(a).some(p => p.tipo === 'cliente' && String(p.cliente_id) === String(ctx.cli.id)))
+  return { assinaturas: central_('Assinaturas').all().filter(a => String(a.obra_id) === String(ctx.obra.id) && a.status !== ASS_ST_.canc && assCliVe_(ctx.mods, a) && assPartes_(a).some(p => p.tipo === 'cliente' && String(p.cliente_id) === String(ctx.cli.id)))
     .map(a => assPubCli_(a, ctx)).sort((a, b) => (!!b.minha_vez - !!a.minha_vez) || String(b.criado_em).localeCompare(String(a.criado_em))) };
 }
 function cliAssAchar_(ctx, id) {
   const a = assAchar_(id);
   if (String(a.obra_id) !== String(ctx.obra.id) || !assPartes_(a).some(p => p.tipo === 'cliente' && String(p.cliente_id) === String(ctx.cli.id))) throw new Error('Documento não disponível.');
+  if (!assCliVe_(ctx.mods, a)) throw new Error('Este documento não está liberado para o seu acesso.');
   return a;
 }
 function cliAss_(q, ctx) { return assPubCli_(cliAssAchar_(ctx, q.id), ctx); }
@@ -396,7 +422,7 @@ function notifAss_(c, add) {
 }
 /* cliente (portal): documentos esperando a assinatura dele e contratações para aprovar */
 function cliNotifAss_(ctx, cx, add) {
-  central_('Assinaturas').all().filter(a => String(a.obra_id) === String(cx.obra.id) && a.status === ASS_ST_.ag).forEach(a => {
+  central_('Assinaturas').all().filter(a => String(a.obra_id) === String(cx.obra.id) && a.status === ASS_ST_.ag && assCliVe_(cx.mods, a)).forEach(a => {
     const L = assPartes_(a);
     if (L.some(p => p.tipo === 'cliente' && String(p.cliente_id) === String(ctx.u.cliente_id) && assVez_(L, p)))
       add('ass|' + a.id, 'cli_ass', 'Documento para assinar: ' + a.titulo, 'assine pelo portal', '#/c/assinatura/' + encodeURIComponent(a.id), a.criado_em);

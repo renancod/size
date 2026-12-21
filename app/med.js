@@ -230,7 +230,7 @@ function mdDesenhaAcao() {
   });
   lig('mdDevolver', async () => mdMotivo('Devolver para ajustes', 'medicao_devolver', 'O que precisa ser ajustado?'));
   lig('mdCancelar', async () => mdMotivo('Cancelar medição', 'medicao_cancelar', 'Motivo do cancelamento (os serviços ficam livres para outra medição)'));
-  lig('mdPagar', async () => modal('Marcar como paga', `<label>Data do pagamento<input type="date" name="dia" value="${hoje()}" required></label><label>Observação <small>(opcional)</small><input name="obs" placeholder="ex: PIX, NF 123"></label>`, {
+  lig('mdPagar', async () => modal('Marcar como paga', `<label>Data do pagamento<input type="date" name="dia" value="${hoje()}" min="${String(d.aprovado_em || '').slice(0, 10)}" max="${hoje()}" required></label><label>Observação <small>(opcional)</small><input name="obs" placeholder="ex: PIX, NF 123"></label>`, {
     ok: 'Marcar como paga', onOk: async f => { toast((await api('medicao_pagar', { id: d.id, pago_em: f.dia.value, obs: f.obs.value })).msg); await vMedDet(d.id); }
   }));
   lig('mdPdf', async () => { const r = await api('medicao_pdf', { id: d.id }); baixarBlob(new Blob([Uint8Array.from(atob(r.b64), c => c.charCodeAt(0))], { type: 'application/pdf' }), r.nome); });

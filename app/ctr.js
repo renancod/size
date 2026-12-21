@@ -399,7 +399,7 @@ function ctRtDesenha(d) {
     });
   });
   $$('[data-rt-ver]', el).forEach(b => {
-    b.onclick = async () => { try { const r = await api('contrato_rt_ver', { id: d.id, rt_id: b.dataset.rtVer }); baixarBlob(new Blob([Uint8Array.from(atob(r.b64), c => c.charCodeAt(0))], { type: r.mime }), r.nome); } catch (x) { toast(x.message, 1); } };
+    b.onclick = async () => { try { const r = await api('contrato_rt_ver', { id: d.id, rt_id: b.dataset.rtVer }); baixarBlob(new Blob([Uint8Array.from(atob(r.b64), c => c.charCodeAt(0))], { type: (x => /^(application\/pdf|image\/(jpeg|png|webp|gif))$/.test(x) ? x : 'application/octet-stream')(r.mime) }), r.nome); } catch (x) { toast(x.message, 1); } };
   });
   $$('[data-rt-remover]', el).forEach(b => {
     b.onclick = async () => { if (!confirm('Retirar esta responsabilidade técnica da lista do contrato (o documento anexado vai para a lixeira do Drive)?')) return; try { toast((await api('contrato_rt_remover', { id: d.id, rt_id: b.dataset.rtRemover })).msg); await volta(); } catch (x) { toast(x.message, 1); } };
@@ -465,7 +465,7 @@ function ctAcoes(d) {
     baixarBlob(b, 'Contrato ' + d.rotulo.replace(/[\\/:*?"<>|]/g, '-') + ' - ' + (d.emp.empresa || d.emp.nome).replace(/[\\/:*?"<>|]/g, '-') + '.pdf');
     if (ger) { try { toast((await ctGuardaMinuta(d, b)).msg); await vCtrDet(d.id); } catch (x) { toast('Minuta baixada, mas não consegui guardar no Drive: ' + x.message, 1); } }
   });
-  lig('ctVer', async () => { const r = await api('contrato_anexo_ver', { id: d.id }); baixarBlob(new Blob([Uint8Array.from(atob(r.b64), c => c.charCodeAt(0))], { type: r.mime }), r.nome); });
+  lig('ctVer', async () => { const r = await api('contrato_anexo_ver', { id: d.id }); baixarBlob(new Blob([Uint8Array.from(atob(r.b64), c => c.charCodeAt(0))], { type: (x => /^(application\/pdf|image\/(jpeg|png|webp|gif))$/.test(x) ? x : 'application/octet-stream')(r.mime) }), r.nome); });
   lig('ctAnexo', async () => modal('Contrato assinado', `${campoArquivo('arq', 'Arquivo do contrato assinado (PDF ou foto)', true)}<small>Fica na pasta Contratos desta obra, no Drive. Ao trocar, o arquivo anterior continua guardado na pasta.</small>`, {
     ok: 'Arquivar', onOk: async f => { const arq = await lerArquivo(f.arq); toast((await api('contrato_anexo', { id: d.id, arquivo: arq })).msg); await vCtrDet(d.id); }
   }));
@@ -487,12 +487,20 @@ function ctAcoes(d) {
   if (ad) ad.onclick = () => modal('Registrar aditivo', `<label>Tipo<select name="tipo">${['Acréscimo de serviços', 'Supressão de serviços', 'Prazo', 'Preço ou forma de pagamento', 'Outro'].map(x => `<option>${x}</option>`).join('')}</select></label>
       <label>O que muda<textarea name="descricao" required minlength="5" rows="3" placeholder="ex: mais 20 registros e 300 m de rede na Rua B"></textarea></label>
       <div class="g2"><label>Valor do aditivo (R$) <small>(use − para redução)</small><input name="valor" inputmode="decimal" placeholder="0,00"></label><label>Data<input type="date" name="data" value="${hoje()}"></label></div>
+      <small id="adEfeito"></small>
       <label>Nova data de fim da vigência <small>(se mudar)</small><input type="date" name="nv"></label>
       ${campoArquivo('arq', 'Aditivo assinado (PDF ou foto)', true)}
       <small>Sem o aditivo assinado ele não vale. O valor soma ao contrato. Para mudar quantidades ou preços da planilha, use <b>Editar contrato</b> informando o aditivo no motivo.</small>`, {
     ok: 'Registrar', onOk: async f => { const arquivo = await lerArquivo(f.arq); toast((await api('contrato_aditivo', { id: d.id, tipo: f.tipo.value, descricao: f.descricao.value, valor: ctPn(f.valor.value), data: f.data.value, nova_vigencia: f.nv.value, arquivo })).msg); await vCtrDet(d.id); }
   });
-  $$('[data-adver]').forEach(b => { b.onclick = async () => { try { const r = await api('contrato_anexo_ver', { id: d.id, aditivo: b.dataset.adver }); baixarBlob(new Blob([Uint8Array.from(atob(r.b64), c => c.charCodeAt(0))], { type: r.mime }), r.nome); } catch (x) { toast(x.message, 1); } }; });
+  // mostra o efeito no valor do contrato antes de registrar (supressão sempre reduz; acréscimo não pode ser negativo)
+  if (ad) { const ad0 = ad.onclick; ad.onclick = () => { const f = ad0(); if (!f || !f.valor) return f; const ef = () => {
+    let v = ctPn(f.valor.value); const tp = f.tipo.value, base = Number((d.resumo && d.resumo.contratado) || 0), el = $('#adEfeito');
+    if (!el) return;
+    if (tp === 'Supressão de serviços' && v > 0) v = -v;
+    el.textContent = tp === 'Acréscimo de serviços' && v < 0 ? 'Acréscimo não pode ser negativo: para reduzir, escolha "Supressão de serviços".' : v ? 'O contrato passa de ' + brl(base) + ' para ' + brl(Math.round((base + v) * 100) / 100) + '.' : '';
+  }; f.valor.oninput = ef; f.tipo.onchange = ef; return f; }; }
+  $$('[data-adver]').forEach(b => { b.onclick = async () => { try { const r = await api('contrato_anexo_ver', { id: d.id, aditivo: b.dataset.adver }); baixarBlob(new Blob([Uint8Array.from(atob(r.b64), c => c.charCodeAt(0))], { type: (x => /^(application\/pdf|image\/(jpeg|png|webp|gif))$/.test(x) ? x : 'application/octet-stream')(r.mime) }), r.nome); } catch (x) { toast(x.message, 1); } }; });
 }
 
 /* ---------- rotas ---------- */

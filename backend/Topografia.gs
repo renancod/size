@@ -38,6 +38,10 @@ const topoUn_ = u => TOPO_UNIDADES[String(u || '').trim()] ? String(u).trim() : 
 const topoFer_ = (() => { let f = null; return () => (f = f || feriadosObra_(null)); })();
 const topoUtil_ = s => { const w = dow_(s); return w >= 1 && w <= 5 && !topoFer_()(s); };
 function topoProxUtil_(s) { let d = s; for (let i = 0; i < 30 && !topoUtil_(d); i++) d = addDias_(d, 1); return d; }
+// quantidade digitada com ponto de milhar ("1.200", "12.500") é milhar, não decimal; o resto segue o num_
+const topoNum_ = v => typeof v === 'string' && /^\s*\d{1,3}(\.\d{3})+\s*$/.test(v) ? num_(v.replace(/\./g, '')) : num_(v);
+// histórico: data (yyyy-mm-dd) de uma linha ("dd/MM/yyyy HH:mm") e a primeira data dd/mm/aaaa de um texto
+const topoHistYmd_ = s => { const m = String(s || '').match(/(\d{2})\/(\d{2})\/(\d{4})/); return m ? m[3] + '-' + m[2] + '-' + m[1] : ''; };
 function topoHist_(d, ctx, acao, det) {
   const h = json_(d.historico_json, []);
   h.push({ em: agora_(), por: ctx.u.nome, acao: acao, det: String(det || '').slice(0, 400) });
@@ -224,7 +228,7 @@ function topoSalvar_(q, ctx) {
   if (!servico && !local) throw new Error('Diga o que será feito e onde (ex: Rede de água · Rua 10).');
   const data = ymd_(x.data);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) throw new Error('Informe a data da execução.');
-  const prev = num_(x.qtd_prevista), dias = num_(x.dias_previstos);
+  const prev = topoNum_(x.qtd_prevista), dias = num_(x.dias_previstos);
   if (prev < 0 || dias < 0) throw new Error('Quantidade e dias não podem ser negativos.');
   let tp = String(x.topografo_id || '').trim();
   const tops = topoTopografos_();
@@ -273,12 +277,13 @@ function topoData_(q, ctx) {
   const de = ymd_(d.data);
   if (de === data) throw new Error('A demanda já está marcada para ' + fdT_(data) + '.');
   d.data = data; d.atualizado_em = new Date();
-  // o aviso a quem abriu sai quando a mudança é do topógrafo
-  if (!topoGere_(ctx) || String(d.topografo_id) === String(ctx.u.id)) { d.motivo = motivo; d.adiada_em = new Date(); d.adiada_por = ctx.u.nome; }
+  // quem abriu recebe o aviso quando outra pessoa (o topógrafo ou outro gestor) muda a data; se foi ele mesmo, não há o que avisar
+  const avisa = String(d.criado_por_id) !== String(ctx.u.id);
+  if (avisa) { d.motivo = motivo; d.adiada_em = new Date(); d.adiada_por = ctx.u.nome; } else d.adiada_em = '';
   topoHist_(d, ctx, 'Data alterada', fdT_(de) + ' → ' + fdT_(data) + ' · motivo: ' + motivo);
   T.update(d);
   log_(ctx, 'topo_data', d.id + ' ' + de + ' → ' + data);
-  return { msg: 'Data alterada para ' + fdT_(data) + '.' + (String(d.criado_por_id) !== String(ctx.u.id) ? ' ' + d.criado_por + ' foi avisado.' : '') };
+  return { msg: 'Data alterada para ' + fdT_(data) + '.' + (avisa ? ' ' + d.criado_por + ' foi avisado.' : '') };
 }
 function topoStatus_(q, ctx) {
   const T = central_('TopoDemandas'), d = topoAchar_(q.id), motivo = String(q.motivo || '').trim();
@@ -289,6 +294,9 @@ function topoStatus_(q, ctx) {
   } else if (q.op === 'reabrir') {
     if (TOPO_ABERTAS_.indexOf(d.status) >= 0) throw new Error('A demanda já está aberta.');
     d.status = num_(d.qtd_feita) > 0 || d.iniciada_em ? 'Em execução' : 'Agendada'; d.concluida_em = '';
+    // o "terminou" dos lançamentos antigos sai: senão o próximo lançamento parcial concluiria a demanda de novo
+    const L = central_('TopoDiarios');
+    L.all().filter(z => String(z.demanda) === String(d.id) && sim_(z.terminou)).forEach(z => { z.terminou = 'Não'; L.update(z); });
     if (q.data && ymd_(q.data) >= hojeYmd_()) d.data = ymd_(q.data);
     topoHist_(d, ctx, 'Reaberta', motivo || 'para continuar');
   } else if (q.op === 'concluir') {
@@ -314,7 +322,7 @@ function topoLancar_(q, ctx) {
   if (x && !topoGere_(ctx) && (ymd_(x.data) !== hoje || String(x.topografo_id) !== String(ctx.u.id))) throw new Error('Só dá para corrigir o lançamento de hoje. Peça a quem gere a Topografia para corrigir dias anteriores.');
   if (!x && !topoGere_(ctx) && data < addDias_(hoje, -7)) throw new Error('Lançamento com mais de 7 dias: peça a quem gere a Topografia.');
   if (!x && TOPO_ABERTAS_.indexOf(d.status) < 0) throw new Error('A demanda está ' + String(d.status).toLowerCase() + '.' + (d.status === 'Concluída' ? ' Peça para reabrir se ainda falta fazer.' : ''));
-  const qtd = num_(q.qtd), terminou = sim_(q.terminou);
+  const qtd = topoNum_(q.qtd), terminou = sim_(q.terminou);
   if (qtd < 0) throw new Error('A quantidade não pode ser negativa.');
   if (!(qtd > 0) && !terminou) throw new Error('Informe quanto foi feito hoje (' + TOPO_UNIDADES[topoUn_(d.unidade)] + ').');
   const fotosNovas = [].concat(q.fotos || []).filter(a => a && a.b64), croqNovos = [].concat(q.croquis || []).filter(a => a && a.b64), arqNovos = [].concat(q.arquivos || []).filter(a => a && a.b64);
@@ -365,6 +373,14 @@ function topoDiarios_(q, ctx) {
   const L = central_('TopoDiarios').all().filter(x => ymd_(x.data).slice(0, 7) === mes && (gere || String(x.topografo_id) === String(ctx.u.id)));
   return { mes: mes, diarios: L.map(topoDiarioPub_).sort((a, b) => b.data.localeCompare(a.data) || a.topografo.localeCompare(b.topografo)) };
 }
+/* fim previsto da demanda para o "no prazo": a data marcada quando a demanda foi aberta (o histórico guarda; mudar a data depois não
+ * empurra o prazo) e, se previstos vários dias, os dias úteis seguintes. Sem o registro da abertura, usa a data atual da demanda. */
+function topoFimPrevisto_(d) {
+  const ab = json_(d.historico_json, []).find(h => h.acao === 'Demanda aberta');
+  let fim = (ab && topoHistYmd_(ab.det)) || ymd_(d.data);
+  for (let i = 1; i < Math.min(Math.ceil(num_(d.dias_previstos)), 60); i++) fim = topoProxUtil_(addDias_(fim, 1));
+  return fim;
+}
 /* produção do mês: por topógrafo (por unidade e tipo), por obra, dias trabalhados, demandas concluídas e no prazo */
 function topoProducao_(q, ctx) {
   const mes = /^\d{4}-\d{2}$/.test(String(q.mes || '')) ? String(q.mes) : hojeYmd_().slice(0, 7), gere = topoGere_(ctx);
@@ -379,7 +395,7 @@ function topoProducao_(q, ctx) {
   });
   B.D.filter(d => d.status === 'Concluída' && ymd_(d.concluida_em).slice(0, 7) === mes && meu(d)).forEach(d => {
     const p = P(String(d.topografo_id)); p.nome = p.nome || d.topografo; p.concluidas++;
-    if (ymd_(d.concluida_em) <= ymd_(d.data) || !d.adiada_em) p.no_prazo++;
+    if (ymd_(d.concluida_em) <= topoFimPrevisto_(d)) p.no_prazo++;
   });
   const lista = Object.keys(por).map(k => {
     const p = por[k], dias = Object.keys(p.dias).length;
@@ -438,6 +454,23 @@ function topoLocais_() {
   });
 }
 
+/* última linha do histórico que casa com "ok" (para de procurar na linha que casa com "para") */
+function topoUltimo_(h, ok, para) {
+  for (let i = h.length - 1; i >= 0; i--) { if (ok(h[i])) return h[i]; if (para && para(h[i])) return null; }
+  return null;
+}
+/* data que entra no id do aviso "topo_nova": quando a última mudança de data foi do próprio topógrafo, vale a data de antes dessas
+ * mudanças (o id não muda e ele não recebe push da própria mudança); mudança de outra pessoa, reabertura ou troca de topógrafo usam a data atual */
+function topoNovaYmd_(d, h) {
+  let base = '';
+  for (let i = h.length - 1; i >= 0; i--) {
+    const x = h[i];
+    if (x.acao === 'Data alterada' && x.por === d.topografo) { base = topoHistYmd_(x.det) || base; continue; }
+    if (x.acao === 'Data alterada' || x.acao === 'Demanda aberta' || x.acao === 'Reaberta' || (x.acao === 'Demanda editada' && /(^| · )(data|topógrafo): /.test(x.det))) break;
+  }
+  return base || ymd_(d.data);
+}
+
 /* ---------- avisos (sino e celular): o topógrafo recebe as demandas novas, mudanças de data e o lembrete da véspera;
  * quem abriu (e o administrador) recebe a data mudada pelo topógrafo e a demanda concluída ---------- */
 function topoNotif_(ctx) {
@@ -450,14 +483,30 @@ function topoNotif_(ctx) {
     id: 'topo|' + d.id + '|' + etapa + (extra ? '|' + extra : ''), obra: '', obra_nome: d.obra_nome || 'Topografia', numero: d.id, etapa: etapa, rota: '#/topo/demanda/' + d.id,
     url: './#/topo/demanda/' + encodeURIComponent(d.id), texto: texto, resumo: topoResumo_(d), situacao: d.status, prioridade: prio || '', quando: fmtVal_(d.atualizado_em || d.criado_em)
   });
+  const desde = addDias_(hoje, -3), eu_nome = String(ctx.u.nome);
   D.forEach(d => {
-    const minha = String(d.topografo_id) === eu, abriu = String(d.criado_por_id) === eu || ctx.admin;
-    // a data e o topógrafo entram no id: mudou a data, sai um aviso novo
-    if (minha && d.status === 'Agendada') add(d, 'topo_nova', (json_(d.historico_json, []).some(h => /Data alterada|editada/.test(h.acao)) ? 'Demanda para ' : 'Nova demanda para ') + fdT_(ymd_(d.data)) + ' · aberta por ' + d.criado_por, eu + '|' + ymd_(d.data), d.prioridade === 'Urgente' ? 'Urgente' : '');
-    if (abriu && !minha && d.adiada_em instanceof Date && d.adiada_em.getTime() >= recente && TOPO_ABERTAS_.indexOf(d.status) >= 0)
+    const minha = String(d.topografo_id) === eu, abriu = String(d.criado_por_id) === eu || ctx.admin, h = json_(d.historico_json, []);
+    // a data e o topógrafo entram no id: mudou a data, sai um aviso novo (menos quando quem mudou foi o próprio topógrafo)
+    if (minha && d.status === 'Agendada') add(d, 'topo_nova', (h.some(x => /Data alterada|editada/.test(x.acao)) ? 'Demanda para ' : 'Nova demanda para ') + fdT_(ymd_(d.data)) + ' · aberta por ' + d.criado_por, eu + '|' + topoNovaYmd_(d, h), d.prioridade === 'Urgente' ? 'Urgente' : '');
+    // demanda já em execução passada para este topógrafo nos últimos 3 dias
+    if (minha && d.status === 'Em execução') {
+      const tr = topoUltimo_(h, x => x.acao === 'Demanda editada' && /(^| · )topógrafo: /.test(x.det));
+      if (tr && String(tr.det).split(' · ').indexOf('topógrafo: ' + d.topografo) >= 0 && topoHistYmd_(tr.em) >= desde && tr.por !== eu_nome)
+        add(d, 'topo_nova', 'Demanda passada para você por ' + tr.por + ' · ' + fdT_(ymd_(d.data)), eu + '|' + topoNovaYmd_(d, h), d.prioridade === 'Urgente' ? 'Urgente' : '');
+    }
+    // cancelada nos últimos 3 dias: o topógrafo fica sabendo (e não vai a campo à toa)
+    if (minha && d.status === 'Cancelada') {
+      const c = topoUltimo_(h, x => x.acao === 'Cancelada');
+      if (c && topoHistYmd_(c.em) >= desde && c.por !== eu_nome) add(d, 'topo_cancelada', 'Demanda de ' + fdT_(ymd_(d.data)) + ' cancelada por ' + c.por + (c.det ? ' · ' + c.det : ''));
+    }
+    if (abriu && !minha && d.adiada_em instanceof Date && d.adiada_em.getTime() >= recente && TOPO_ABERTAS_.indexOf(d.status) >= 0 && d.adiada_por !== eu_nome)
       add(d, 'topo_adiada', d.adiada_por + ' mudou a data para ' + fdT_(ymd_(d.data)) + ' · ' + d.motivo, ymd_(d.data));
-    if (abriu && !minha && d.status === 'Concluída' && d.concluida_em instanceof Date && d.concluida_em.getTime() >= recente)
-      add(d, 'topo_concluida', 'Concluída por ' + d.topografo + ' · ' + nfT_(d.qtd_feita) + ' ' + TOPO_UN_TXT_[topoUn_(d.unidade)]);
+    if (abriu && !minha && d.status === 'Concluída' && d.concluida_em instanceof Date && d.concluida_em.getTime() >= recente) {
+      // quem concluiu: o lançamento que terminou (topógrafo) ou o botão "concluir" de quem gere; não avisa a pessoa da própria ação
+      const c = topoUltimo_(h, x => /^Concluída por /.test(x.acao) || (/^Lançamento/.test(x.acao) && /TERMINOU/.test(x.det)), x => x.acao === 'Reaberta');
+      const quem = c ? c.por : d.topografo;
+      if (quem !== eu_nome) add(d, 'topo_concluida', 'Concluída por ' + quem + ' · ' + nfT_(d.qtd_feita) + ' ' + TOPO_UN_TXT_[topoUn_(d.unidade)]);
+    }
   });
   // lembrete da véspera (a partir das 17h): o que a agenda automática põe no próximo dia útil
   if (n === 'Topógrafo' || D.some(d => String(d.topografo_id) === eu)) {

@@ -186,10 +186,11 @@ function cronoObra_(q, ctx) {
     if (a && (!s.ini || a < s.ini)) s.ini = a;
     if (b && b > s.fim) s.fim = b;
   }));
+  // valor da frente: receita (preço de venda); sem ela, material + MO (como no painel da obra)
   // peso de cada serviço no valor da frente: preço de venda; sem ele, material + MO; sem valores, partes iguais
   const peso = {};
   const frentes = orc.frentes.filter(f => f.itens.length).map(f => {
-    const R = f.resumo, n = f.itens.length, valor = R.emp.receita || R.v_venda || 0;
+    const R = f.resumo, n = f.itens.length, valor = orcPesoFrente_(R);
     f.itens.forEach(i => { peso[i.id] = { q: num_(i.qtd), w: valor * (R.v_venda > 0 ? i.v_venda / R.v_venda : R.v_total > 0 ? i.v_total / R.v_total : 1 / n), fr: f.codigo }; });
     const c = cad[f.codigo] || {}, s = sug[f.codigo];
     return { codigo: f.codigo, nome: f.nome, valor: r2_(valor), ini: cronoData_(c.inicio), fim: cronoData_(c.fim), sugestao: s && s.ini && s.fim ? s : null, servicos: n };

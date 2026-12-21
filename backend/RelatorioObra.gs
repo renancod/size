@@ -17,9 +17,11 @@ function obraRelatorio_(q, ctx) {
   const modelo = q.modelo === 'gerencial' ? 'gerencial' : 'andamento';
   if (modelo === 'gerencial' && !pode_(ctx, 'orc_gerir')) throw new Error('Só quem gerencia o orçamento emite o relatório gerencial.');
   const calc = calcExec_(ctx), hoje = calc.hoje, util = calc.util, parado = calc.parado, re = /^\d{4}-\d{2}-\d{2}$/;
-  let ate = re.test(ymd_(q.ate)) ? ymd_(q.ate) : hoje;
+  if ((q.de && !re.test(ymd_(q.de))) || (q.ate && !re.test(ymd_(q.ate)))) throw new Error('Data inválida: escolha as datas do período no calendário.');
+  if (q.de && ymd_(q.de) > hoje) throw new Error('A data inicial está no futuro.');
+  let ate = q.ate ? ymd_(q.ate) : hoje;
   if (ate > hoje) ate = hoje;
-  const de = re.test(ymd_(q.de)) ? ymd_(q.de) : addDias_(ate, -29);
+  const de = q.de ? ymd_(q.de) : addDias_(ate, -29);
   if (ate < de) throw new Error('A data final está antes da inicial.');
   const orc = orcCalc_(ctx, calc);
   const prod = obraTab_(ctx, 'Producao').all().filter(p => num_(p.qtd) && re.test(ymd_(p.data)) && ymd_(p.data) <= hoje)
@@ -40,7 +42,8 @@ function obraRelatorio_(q, ctx) {
       const R = f.resumo, n = f.itens.length;
       f.itens.forEach(i => {
         let w;
-        if (temRec) w = R.emp.receita > 0 ? R.emp.receita * (R.v_venda > 0 ? i.v_venda / R.v_venda : R.v_total > 0 ? i.v_total / R.v_total : 1 / n) : 0;
+        // frente sem receita (quando outra tem) pesa o material + MO, como no painel da obra
+        if (temRec) w = orcPesoFrente_(R) * (R.v_venda > 0 ? i.v_venda / R.v_venda : R.v_total > 0 ? i.v_total / R.v_total : 1 / n);
         else w = temVt ? i.v_total : 1;
         chaves[i.id] = { q: num_(i.qtd), w: w, frente: f.codigo };
       });

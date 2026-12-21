@@ -61,6 +61,8 @@ const ROTAS = {
   ass_verificar: { pub: true, fn: assExtRota_ },
   sessao: { fn: (q, ctx) => sessaoDe_(ctx.u) },
   trocarSenha: { lock: true, fn: trocarSenha_ },
+  // sair: o token deste aparelho deixa de valer (o cache do Google guarda até 6 h; depois disso vale a versão da senha/expiração)
+  sair: { fn: (q, ctx) => { CacheService.getScriptCache().put('rv|' + String(q.token).split('.')[1].slice(0, 60), '1', 21600); return { msg: 'Até logo.' }; } },
   notificacoes: { fn: notificacoes_ },
   notif_dispensar: { lock: true, fn: notifDispensar_ },
   push_registrar: { lock: true, fn: pushRegistrar_ },
@@ -294,6 +296,7 @@ const ROTAS = {
   cli_compra: { cli: 'compras', fn: cliCompra_ },
   cli_compra_arquivo: { cli: 'compras', fn: cliCompraArquivo_ },
   cli_compra_autorizar: { cli: 'compras', lock: true, fn: cliCompraAutorizar_ },
+  cli_compra_comprovante: { cli: 'compras', lock: true, fn: cliCompraComprovante_ },
   cli_compra_recusar: { cli: 'compras', lock: true, fn: cliCompraRecusar_ },
   cli_med_pdf: { cli: 'financeiro', fn: cliMedPdf_ },
   cli_contratacoes: { cli: 'contratacoes', fn: cliCtcListar_ },
@@ -339,6 +342,7 @@ function rota_(q) {
   if (r.pub) return r.fn(q);
   const t0 = Date.now();
   const ctx = { u: usuarioDoToken_(q.token) };
+  if (sim_(ctx.u.trocar_senha) && typeof TESTE_SEM_TROCA_ === 'undefined' && ['sessao', 'trocarSenha', 'sair'].indexOf(q.acao) < 0) throw new Error('Troque a senha provisória para continuar.');
   ctx.admin = sim_(ctx.u.admin);
   // usuário do portal do cliente: só as rotas do portal (cli) e as da própria conta; nunca é administrador
   if (ctx.u.cliente_id) {
@@ -454,6 +458,7 @@ function usuarioDoToken_(t) {
   if (a.length !== 2 || assinar_(a[0]) !== a[1]) throw new Error('Sessão inválida. Entre novamente.');
   const d = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(a[0])).getDataAsString());
   if (d.e < Date.now()) throw new Error('Sessão expirada. Entre novamente.');
+  if (CacheService.getScriptCache().get('rv|' + a[1].slice(0, 60))) throw new Error('Sessão encerrada. Entre novamente.');
   const k = 'au|' + d.u;
   let u = authCache_(k);
   if (!u) { u = central_('Usuarios').all().find(x => String(x.id) === d.u); if (u) authGuardar_(k, u); }
@@ -483,16 +488,24 @@ function login_(q) {
   }
   const T = central_('Usuarios');
   const u = T.all().find(x => norm_(x.login) === login || (x.email && norm_(x.email) === login));
+  // contador também por conta: entrar pelo e-mail não fura o bloqueio feito pelo login (e vice-versa)
+  const ku = u ? 'lfu|' + u.id : '', falhasU = ku ? Number(cache.get(ku)) || 0 : 0;
+  if (falhasU >= LOGIN_MAX_FALHAS) {
+    Utilities.sleep(800);
+    throw new Error('Muitas tentativas erradas. Por segurança o acesso ficou bloqueado por ' + LOGIN_BLOQUEIO_MIN + ' minutos. Tente de novo depois (ou peça ao administrador).');
+  }
   if (!u || !sim_(u.ativo) || hash_(senha, u.salt) !== u.senha_hash) {
     cache.put(kf, String(falhas + 1), LOGIN_BLOQUEIO_MIN * 60);
-    if (falhas + 1 === LOGIN_MAX_FALHAS && !cache.get('la|' + kf)) {
+    if (ku) cache.put(ku, String(falhasU + 1), LOGIN_BLOQUEIO_MIN * 60);
+    if (u && falhas + 1 === LOGIN_MAX_FALHAS && !cache.get('la|' + kf)) {
       cache.put('la|' + kf, '1', 3600);
       avisarAdmins_('Alerta de segurança: tentativas de login erradas', 'Houve ' + LOGIN_MAX_FALHAS + ' tentativas de login erradas seguidas para o usuário "' + login + '". O acesso desse usuário ficou bloqueado por ' + LOGIN_BLOQUEIO_MIN + ' minutos. Se não foi a própria pessoa, considere trocar a senha dela.');
     }
     Utilities.sleep(800);
     throw new Error('Usuário ou senha incorretos.');
   }
-  cache.remove(kf);
+  // entrou: zera os contadores da conta (pelo que digitou, pelo login, pelo e-mail e o da conta)
+  [kf, ku, 'lf|' + norm_(u.login).slice(0, 80), u.email ? 'lf|' + norm_(u.email).slice(0, 80) : ''].filter(Boolean).forEach(k => cache.remove(k));
   try { atualizarPerfisFvs_(); atualizarPerfisMed_(); atualizarPerfisCtr_(); atualizarPerfisOrc_(); atualizarPerfisEmp_(); atualizarPerfisSeg_(); } catch (e) { /* o ajuste de perfis roda de novo no próximo acesso */ }
   u.ultimo_acesso = new Date();
   T.update(u);
@@ -575,7 +588,7 @@ function senhaRedefinir_(q) {
   u.ultimo_acesso = new Date();
   T.update(u);
   cache.remove('sr|' + hash_(tk, 'redef')); cache.remove('sru|' + id);
-  cache.remove('lf|' + norm_(u.login).slice(0, 80));   // libera o bloqueio por tentativas erradas
+  ['lf|' + norm_(u.login).slice(0, 80), u.email ? 'lf|' + norm_(u.email).slice(0, 80) : '', 'lfu|' + u.id].filter(Boolean).forEach(k => cache.remove(k));   // libera o bloqueio por tentativas erradas
   log_({ u: u }, 'senha_redefinida', u.login);
   // as sessões antigas caem (a versão da senha mudou); esta já entra
   return Object.assign({ token: token_(u), msg: 'Senha nova criada.' }, sessaoDe_(u));
@@ -588,4 +601,5 @@ function definirSenha_(u, senha) {
     throw new Error('Essa senha é fácil de adivinhar. Escolha outra (misture letras e números).');
   u.salt = Utilities.getUuid();
   u.senha_hash = hash_(senha, u.salt);
+  try { CacheService.getScriptCache().remove('sru|' + u.id); } catch (e) { /* sem cache: o link vence sozinho */ }
 }

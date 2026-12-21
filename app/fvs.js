@@ -157,7 +157,7 @@ function fvDesenhaChk() {
       const hist = [1, 2, 3].filter(i => i < n && c['r' + i]).map(i => `<span class="fv-h h-${c['r' + i]}">${i}ª: ${FV_RES[c['r' + i]][0]}</span>`).join('');
       const obs = FV.st.chk[k] && FV.st.chk[k].obs !== undefined ? FV.st.chk[k].obs : (c.obs || '');
       return `<div class="fv-item" data-k="${k}"><div class="fv-t"><b>${d.blocos.slice(0, bi).reduce((s, x) => s + x.itens.length, 0) + ii + 1}</b><span>${esc(t)}</span></div>
-        <div class="fv-res">${ed ? Object.keys(FV_RES).filter(r => r !== 'S' || n >= 2).map(r => `<button type="button" class="fv-r r-${r} ${atual === r ? 'on' : ''}" data-r="${r}" title="${FV_RES[r][1]}">${FV_RES[r][0]}</button>`).join('') : `<span class="fv-h h-${atual || 'v'}">${atual ? FV_RES[atual][0] : '—'}</span>`}
+        <div class="fv-res">${ed ? Object.keys(FV_RES).filter(r => r !== 'S' || [1, 2].some(i => i < n && c['r' + i] === 'X')).map(r => `<button type="button" class="fv-r r-${r} ${atual === r ? 'on' : ''}" data-r="${r}" title="${FV_RES[r][1]}">${FV_RES[r][0]}</button>`).join('') : `<span class="fv-h h-${atual || 'v'}">${atual ? FV_RES[atual][0] : '—'}</span>`}
           ${hist}${ant ? `<small class="mute">mantido da vistoria anterior: ${FV_RES[ant][0]}</small>` : ''}</div>
         ${ed ? `<input class="fv-obs" placeholder="Observação (opcional)" value="${esc(obs)}">` : obs ? `<small class="mute">${esc(obs)}</small>` : ''}</div>`;
     }).join('')}`).join('')}
@@ -246,7 +246,7 @@ function fvDesenhaCro() {
   $$('.fv-arq', el).forEach(b => {
     const a = d.anexos.find(x => x.id === b.dataset.a), im = $('img', b);
     if (im) fvImg(d.id, a.id).then(r => { im.src = `data:${r.mime};base64,${r.b64}`; }).catch(() => {});
-    b.onclick = async ev => { if (ev.target.closest('[data-rm]')) return; try { const r = await fvImg(d.id, a.id); const u = URL.createObjectURL(new Blob([Uint8Array.from(atob(r.b64), c => c.charCodeAt(0))], { type: r.mime })); window.open(u, '_blank'); setTimeout(() => URL.revokeObjectURL(u), 60000); } catch (x) { toast(x.message, 1); } };
+    b.onclick = async ev => { if (ev.target.closest('[data-rm]')) return; try { const r = await fvImg(d.id, a.id); const u = URL.createObjectURL(new Blob([Uint8Array.from(atob(r.b64), c => c.charCodeAt(0))], { type: (x => /^(application\/pdf|image\/(jpeg|png|webp|gif))$/.test(x) ? x : 'application/octet-stream')(r.mime) })); window.open(u, '_blank'); setTimeout(() => URL.revokeObjectURL(u), 60000); } catch (x) { toast(x.message, 1); } };
   });
   $$('[data-rm]', el).forEach(b => { b.onclick = async () => { if (!confirm('Remover este anexo?')) return; try { const r = await api('fvs_anexo_remover', { id: d.id, arquivo: b.dataset.rm }); d.anexos = r.anexos; fvDesenhaCro(); await fvRefazPend(); } catch (x) { toast(x.message, 1); } }; });
   $$('[data-up]', el).forEach(inp => {
@@ -281,7 +281,7 @@ function fvDesenhaAcao() {
     <details class="fv-hist"><summary>Histórico (${hist.length})</summary>${hist.map(h => `<div class="alt"><b>${esc(h.acao)}</b>${h.nota ? ': ' + esc(h.nota) : ''}<br><small>${esc(h.por)} · ${esc(fdh(h.q))}</small></div>`).join('')}</details>`;
   const lig = (id, fn) => { const b = $('#' + id); if (b) b.onclick = async e => { const bt = e.currentTarget, t = bt.innerHTML; bt.disabled = true; try { await fn(); } catch (x) { toast(x.message, 1); } if (document.body.contains(bt)) { bt.disabled = false; bt.innerHTML = t; } }; };
   lig('fvSalvar', async () => { await fvSalvarJa(); toast('FVS salva.'); });
-  lig('fvEnviar', async () => { await fvSalvarJa(); toast((await api('fvs_enviar', { id: d.id })).msg); await vFvs(d.id); });
+  lig('fvEnviar', async () => { await fvSalvarJa(); const r = await api('fvs_enviar', { id: d.id }); toast(r.msg + (r.aviso ? ' ' + r.aviso : '')); await vFvs(d.id); });
   lig('fvAprovar', () => fvAprovar());
   lig('fvDevolver', () => fvMotivo('Devolver para ajustes', 'fvs_devolver', 'O que precisa ser ajustado?'));
   lig('fvReabrir', () => fvMotivo('Reabrir FVS aprovada', 'fvs_reabrir', 'Por que está reabrindo? (fica registrado)'));

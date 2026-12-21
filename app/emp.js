@@ -26,7 +26,7 @@ const epVazio = (t, d) => `<div class="xvazio"><b>${t}</b>${d || ''}</div>`;
 async function epVerDoc(acao, d) {
   modal('Documento', '<div class="carregando"><span class="spin"></span></div>', { semRodape: true, larga: true });
   try {
-    const a = await api(acao, d), u = URL.createObjectURL(new Blob([Uint8Array.from(atob(a.b64), c => c.charCodeAt(0))], { type: a.mime }));
+    const a = await api(acao, d), u = URL.createObjectURL(new Blob([Uint8Array.from(atob(a.b64), c => c.charCodeAt(0))], { type: (x => /^(application\/pdf|image\/(jpeg|png|webp|gif))$/.test(x) ? x : 'application/octet-stream')(a.mime) }));
     $('#modal .mcorpo').innerHTML = `<div class="acoes"><a class="btn" href="${u}" target="_blank" rel="noopener">Abrir</a><a class="btn sec" href="${u}" download="${esc(a.nome)}">Baixar</a></div>
       <small>${esc(a.nome)}</small>${/^image\//.test(a.mime) ? `<img class="visor-img" src="${u}" alt="">` : /pdf/.test(a.mime) ? `<iframe class="visor" src="${u}"></iframe>` : ''}`;
   } catch (e) { $('#modal .mcorpo').innerHTML = `<div class="aviso erro">${esc(e.message)}</div>`; }

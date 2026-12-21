@@ -32,12 +32,21 @@ function condTexto_(x) {
   if (x.tipo === 'parcelado') return 'Parcelado em ' + (num_(x.parcelas) || 2) + '×' + (x.dias ? ' (a cada ' + num_(x.dias) + ' dias)' : '');
   return x.texto || 'Condição do fornecedor';
 }
+/* valor digitado: "8.300" (milhar com ponto, sem centavos) é 8300, não 8,3; "8.300,00", "8300" e "8.5" seguem o num_ */
+function valorDigitado_(v) {
+  const s = typeof v === 'number' ? '' : String(v == null ? '' : v).trim().replace(/[R$\s]/g, '');
+  return /^-?\d{1,3}(\.\d{3})+$/.test(s) ? Number(s.replace(/\./g, '')) : num_(v);
+}
 /* lê as condições enviadas (fornecedor ou Compras) e devolve { opcoes, valor (menor), condicao (texto) } */
 function lerOpcoes_(q) {
-  const L = [].concat(q.opcoes || []).map(x => ({
-    tipo: COND_TIPOS_[x.tipo] ? x.tipo : '', valor: num_(x.valor),
-    dias: x.tipo === 'avista' ? '' : num_(x.dias) || (x.tipo === 'faturado' ? 30 : ''), parcelas: x.tipo === 'parcelado' ? Math.max(2, num_(x.parcelas) || 2) : ''
-  })).filter(x => x.tipo && x.valor > 0);
+  const L = [].concat(q.opcoes || []).map(x => {
+    const np = String(x.parcelas == null ? '' : x.parcelas).trim() === '' ? 2 : num_(x.parcelas);
+    if (x.tipo === 'parcelado' && valorDigitado_(x.valor) > 0 && !(np >= 2)) throw new Error('Parcelado precisa de 2 parcelas ou mais (para pagar de uma vez use À vista ou Faturado).');
+    return {
+      tipo: COND_TIPOS_[x.tipo] ? x.tipo : '', valor: valorDigitado_(x.valor),
+      dias: x.tipo === 'avista' ? '' : num_(x.dias) || (x.tipo === 'faturado' ? 30 : ''), parcelas: x.tipo === 'parcelado' ? Math.round(np) : ''
+    };
+  }).filter(x => x.tipo && x.valor > 0);
   if (!L.length) return null;
   return { opcoes: L, valor: Math.min.apply(null, L.map(x => x.valor)), condicao: L.map(x => condTexto_(x) + ' ' + brl_(x.valor)).join(' · ') };
 }
@@ -81,9 +90,15 @@ function pedidoRecolher_(q, ctx) {
   return { msg: 'O pedido voltou para cotação. Envie de novo ao cliente quando estiver pronto.' };
 }
 
-function emailCliCompra_(ctx, c, p, orcs) {
-  const para = [c.email_fin, c.email].concat(central_('Usuarios').all().filter(u => sim_(u.ativo) && u.email && String(u.cliente_id) === String(c.id)).map(u => u.email))
+/* quem do cliente recebe os e-mails de compra desta obra: financeiro e contato do cadastro + logins com a obra e Compras liberados */
+function cliCompraEmails_(ctx, c) {
+  const obra = String(ctx.obra.id);
+  return [c.email_fin, c.email].concat(central_('Usuarios').all().filter(u => sim_(u.ativo) && u.email && String(u.cliente_id) === String(c.id)
+    && cliEmpsU_(c, u).some(e => e.obra === obra && e.modulos.indexOf('compras') >= 0)).map(u => u.email))
     .map(e => String(e || '').trim().toLowerCase()).filter((e, i, a) => /@/.test(e) && a.indexOf(e) === i);
+}
+function emailCliCompra_(ctx, c, p, orcs) {
+  const para = cliCompraEmails_(ctx, c);
   if (!para.length) return;
   const link = (c.slug && c.publicado_em ? cliUrl_(c.slug) : cliUrl_('')) + '#/c/compra/' + encodeURIComponent(p.numero) + '?o=' + encodeURIComponent(ctx.obra.id);
   const menor = Math.min.apply(null, orcs.map(o => Math.min.apply(null, orcOpcoes_(o).map(x => num_(x.valor)))));
@@ -101,17 +116,33 @@ function cliCompraOrcs_(ctx, p) {
     return { id: String(o.id), fornecedor: o.fornecedor, prazo_entrega: o.prazo_entrega || '', arquivo: !!o.arquivo_id, opcoes: op, menor: op.length ? op[0].valor : 0, recomendado: String(o.id) === String(p.cli_recomendado) };
   }).filter(o => o.opcoes.length).sort((a, b) => a.menor - b.menor);
 }
-const CLI_COMPRA_VISIVEL_ = p => p.status === 'Aguardando cliente' || (p.status !== 'Cancelado' && (p.cli_enviado_em || String(p.aprovado_por || '').indexOf('Cliente: ') === 0));
+/* compra autorizada pelo cliente no portal (a Size pode ter comprado por dentro depois de uma recusa: essa não é dele) */
+const cliAutorizou_ = p => String(p.aprovado_por || '').indexOf('Cliente: ') === 0;
+// cancelada só aparece se o cliente tinha autorizado (ordem de compra em nome dele)
+const CLI_COMPRA_VISIVEL_ = p => p.status === 'Aguardando cliente' || (p.status === 'Cancelado' ? cliAutorizou_(p) : !!(p.cli_enviado_em || cliAutorizou_(p)));
+/* motivo do cancelamento (fica só no histórico do pedido) */
+function cliCompraMotivoCanc_(p) {
+  const l = String(p.historico || '').split('\n').find(x => x.indexOf(' — Cancelado: ') >= 0);
+  return l ? l.slice(l.indexOf(' — Cancelado: ') + 14).trim() : '';
+}
 function cliCompraResumo_(ctx, p, its) {
   const dec = (() => { try { return p.cli_decisao_json ? JSON.parse(p.cli_decisao_json) : null; } catch (e) { return null; } })();
   const L = its || itensDe_(ctx, p.numero);
+  const comprado = p.status === 'Aprovado' || p.status === 'Concluído', doCliente = comprado && cliAutorizou_(p);
+  const falta = (p.status === 'Concluído' || p.entrega === 'Recebido') && L.some(i => num_(i.qtd_recebida) < num_(i.qtd) - 1e-9);
+  const situacao = p.status === 'Aguardando cliente' ? 'Para autorizar' : p.status === 'Cancelado' ? 'Cancelada'
+    : comprado && !doCliente ? 'Comprado pela Size'
+    : p.status === 'Concluído' || p.entrega === 'Recebido' ? (falta ? 'Recebido com falta' : 'Recebido')
+    : p.status === 'Aprovado' ? (p.entrega === 'Recebido parcial' ? 'Recebido em parte' : 'Autorizado · a caminho') : 'Em cotação';
   return {
-    numero: p.numero, status: p.status, situacao: p.status === 'Aguardando cliente' ? 'Para autorizar' : p.status === 'Concluído' || p.entrega === 'Recebido' ? 'Recebido' : p.status === 'Aprovado' ? (p.entrega === 'Recebido parcial' ? 'Recebido em parte' : 'Autorizado · a caminho') : 'Em cotação',
+    numero: p.numero, status: p.status, situacao: situacao,
     frente: p.frente || '', motivo: p.motivo || '', necessidade: fmtVal_(p.necessidade), enviado_em: fmtVal_(p.cli_enviado_em),
     itens: L.map(i => i.descricao).slice(0, 3), n_itens: L.length,
-    fornecedor: p.status === 'Aprovado' || p.status === 'Concluído' ? p.fornecedor : '', valor: p.status === 'Aprovado' || p.status === 'Concluído' ? num_(p.valor_total) : 0,
-    condicao: p.status === 'Aprovado' || p.status === 'Concluído' ? p.condicao + (p.prazo_fat ? ' ' + p.prazo_fat + ' dias' : '') + (p.parcelas ? ' · ' + p.parcelas : '') : '',
-    decisao: dec, recusa: p.cli_recusa || '', previsao: fmtVal_(p.previsao), recebido_em: fmtVal_(p.recebido_em)
+    // valor/condição só do que o cliente autorizou (é o que soma no total autorizado)
+    fornecedor: doCliente || (p.status === 'Cancelado' && cliAutorizou_(p)) ? p.fornecedor : '', valor: doCliente ? num_(p.valor_total) : 0,
+    condicao: doCliente ? p.condicao + (p.prazo_fat ? ' ' + p.prazo_fat + ' dias' : '') + (p.parcelas ? ' · ' + p.parcelas : '') : '',
+    decisao: dec, recusa: p.cli_recusa || '', previsao: fmtVal_(p.previsao), recebido_em: fmtVal_(p.recebido_em), falta: falta,
+    cancelada: p.status === 'Cancelado' ? { motivo: cliCompraMotivoCanc_(p), em: fmtVal_(p.atualizado_em), valor: num_(p.valor_total) } : null
   };
 }
 function cliCompras_(q, ctx) {
@@ -132,10 +163,16 @@ function cliCompraAchar_(ctx, numero) {
 function cliCompra_(q, ctx) {
   const p = cliCompraAchar_(ctx, q.numero), s = saldos_(ctx);
   const r = cliCompraResumo_(ctx, p);
-  r.itens = itensDe_(ctx, p.numero).map(i => { const x = s[chaveMat_(i)]; return { descricao: i.descricao, unidade: i.unidade, qtd: num_(i.qtd), recebido: num_(i.qtd_recebida), estoque: x ? r2_(x.saldo) : null }; });
+  const mp = mapaMatDesc_(ctx); r.itens = itensDe_(ctx, p.numero).map(i => { const x = s[chaveMov_(i, mp)]; return { descricao: i.descricao, unidade: i.unidade, qtd: num_(i.qtd), recebido: num_(i.qtd_recebida), estoque: x ? r2_(x.saldo) : null }; });
   r.orcamentos = cliCompraOrcs_(ctx, p);
   r.nota = p.cli_nota || '';
   r.oc = p.status !== 'Aguardando cliente' && !!cliCompraOc_(ctx, p);
+  // nota fiscal do fornecedor e comprovante de pagamento do cliente (guardados no pedido)
+  r.nf = r.oc && !!cliCompraArq_(ctx, p, 'NF');
+  r.nf_numero = r.oc && p.nf_numero && p.nf_numero !== 's/ nº' ? String(p.nf_numero) : '';
+  r.nf_data = r.oc ? fmtVal_(p.nf_em) : '';
+  r.comprovante = r.oc && !!cliCompraArq_(ctx, p, 'COMPROVANTE', 'cliente');
+  r.pode_comprovante = cliAutorizou_(p) && (p.status === 'Aprovado' || p.status === 'Concluído') && typeof ROTAS !== 'undefined' && !!ROTAS.cli_compra_comprovante;
   r.obra = { nome: ctx.obra.nome, endereco: ctx.obra.endereco || '' };
   // andamento da frente no cronograma (para o cliente entender a urgência)
   if (p.frente) {
@@ -146,8 +183,10 @@ function cliCompra_(q, ctx) {
   }
   return r;
 }
-function cliCompraOc_(ctx, p) {
-  const L = obraTab_(ctx, 'Arquivos').all().filter(a => a.pedido === p.numero && a.tipo === 'OC' && a.file_id);
+function cliCompraOc_(ctx, p) { return cliCompraArq_(ctx, p, 'OC'); }
+/* arquivo mais recente do pedido de um tipo (origem: só os que vieram de lá, ex.: comprovante mandado pelo cliente) */
+function cliCompraArq_(ctx, p, tipo, origem) {
+  const L = obraTab_(ctx, 'Arquivos').all().filter(a => a.pedido === p.numero && a.tipo === tipo && a.file_id && (!origem || a.origem === origem));
   return L.length ? L[L.length - 1] : null;
 }
 function cliCompraArquivo_(q, ctx) {
@@ -156,6 +195,11 @@ function cliCompraArquivo_(q, ctx) {
   if (q.id === 'oc') {   // ordem de compra gerada na autorização (a mais recente)
     const a = cliCompraOc_(ctx, p);
     if (!a) throw new Error('A ordem de compra ainda não foi gerada.');
+    fid = a.file_id;
+  } else if (q.id === 'nf' || q.id === 'comprovante') {   // nota fiscal do fornecedor / comprovante que o cliente mandou
+    if (p.status === 'Aguardando cliente') throw new Error('Esta compra ainda não foi autorizada.');
+    const a = q.id === 'nf' ? cliCompraArq_(ctx, p, 'NF') : cliCompraArq_(ctx, p, 'COMPROVANTE', 'cliente');
+    if (!a) throw new Error(q.id === 'nf' ? 'A nota fiscal ainda não chegou.' : 'Nenhum comprovante enviado ainda.');
     fid = a.file_id;
   } else {
     const o = obraTab_(ctx, 'Orcamentos').all().find(x => x.pedido === p.numero && String(x.id) === String(q.id));
@@ -188,6 +232,32 @@ function cliCompraAutorizar_(q, ctx) {
   try { avisado = avisarAprovacao_(ctx, p); } catch (e) { log_(ctx, 'oc_falhou', p.numero + ' · ' + e.message); }
   log_(ctx, 'cli_compra_autorizar', p.numero + ' ' + o.fornecedor + ' ' + op.valor);
   return { msg: 'Compra autorizada. A Size foi avisada' + (avisado ? ' e a ordem de compra já foi para ' + o.fornecedor : ' e envia a ordem de compra para ' + o.fornecedor) + '.' };
+}
+/* cliente manda o comprovante de pagamento (fica no pedido, para a Size e o dossiê). Rota: cli_compra_comprovante */
+function cliCompraComprovante_(q, ctx) {
+  const p = cliCompraAchar_(ctx, q.numero);
+  if (!cliAutorizou_(p) || (p.status !== 'Aprovado' && p.status !== 'Concluído')) throw new Error('Só dá para mandar o comprovante de uma compra que você autorizou.');
+  if (!q.arquivo || !q.arquivo.b64) throw new Error('Escolha o arquivo do comprovante.');
+  salvarArquivo_(ctx, p, 'COMPROVANTE', q.arquivo, 'cliente');
+  hist_(p, ctx, 'Cliente enviou o comprovante de pagamento pelo portal');
+  salvar_(ctx, p);
+  log_(ctx, 'cli_compra_comprovante', p.numero);
+  return { msg: 'Comprovante enviado. Ele fica guardado junto com a compra.' };
+}
+/* compra que o cliente autorizou e a Size cancelou: avisa o cliente por e-mail (chamado no aviso de cancelamento) */
+function emailCliCancelada_(ctx, p) {
+  if (!cliAutorizou_(p)) return;
+  const g = obraGerenciada_(ctx.obra.id);
+  if (!g) return;
+  const c = g.cli, para = cliCompraEmails_(ctx, c);
+  if (!para.length) return;
+  const link = (c.slug && c.publicado_em ? cliUrl_(c.slug) : cliUrl_('')) + '#/c/compra/' + encodeURIComponent(p.numero) + '?o=' + encodeURIComponent(ctx.obra.id);
+  const mot = cliCompraMotivoCanc_(p);
+  const intro = 'A compra abaixo, que você autorizou na obra <b>' + h_(ctx.obra.nome) + '</b>, foi <b>cancelada</b> pela Size.<br>'
+    + 'Fornecedor: <b>' + h_(p.fornecedor) + '</b> · ' + brl_(p.valor_total) + (mot ? '<br>Motivo: ' + h_(mot) : '')
+    + '<br>O fornecedor foi avisado para não entregar. Se você já pagou, fale com a Size.' + botaoPortal_(link, 'Ver a compra');
+  try { enviar_(para.join(','), 'Compra cancelada · ' + ctx.obra.nome + ' ' + tag_([p]), emailHtml_('Compra cancelada', intro, linhasEmail_(ctx, [p]), false)); }
+  catch (e) { log_(ctx, 'email_falhou', p.numero + ' · cliente cancelamento · ' + e.message); }
 }
 function cliCompraRecusar_(q, ctx) {
   const p = cliCompraAchar_(ctx, q.numero);

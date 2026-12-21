@@ -17,6 +17,8 @@ const topoGere = () => topoNivel() === 'Gerir';
 const TP_UN = { m: 'm', pt: 'pontos', un: 'un' }, TP_UNL = { m: 'Metros', pt: 'Pontos', un: 'Quantidade' };
 const tpUn = (u, n) => u === 'pt' ? (n === 1 ? 'ponto' : 'pontos') : u === 'un' ? 'un' : 'm';
 const tpQ = (q, u) => nf(q) + ' ' + tpUn(u, Number(q));
+// quantidade com ponto de milhar ("1.200") é 1200, não 1,2 (o placeholder sugere 1200, mas muita gente digita o ponto)
+const tpNum = v => num(/^\s*\d{1,3}(\.\d{3})+\s*$/.test(String(v ?? '')) ? String(v).replace(/\./g, '') : v);
 const TP_COR = { 'Marcação': 'mar', 'Conferência': 'con', 'Levantamento': 'lev', 'Nivelamento': 'niv', 'Locação': 'loc', 'Cadastro (as built)': 'cad', 'Outro': 'out' };
 const TP_ST = { 'Agendada': 'ag', 'Em execução': 'ex', 'Concluída': 'ok', 'Cancelada': 'cn' };
 const tpSt = s => `<span class="tp-st tp-st-${TP_ST[s] || 'ag'}">${esc(s)}</span>`;
@@ -63,7 +65,7 @@ async function topoEnviar(acao, dados) {
 async function topoArq(id) {
   if (TP.arq[id]) return TP.arq[id];
   const a = await api('topo_arquivo', { id });
-  const u = URL.createObjectURL(new Blob([Uint8Array.from(atob(a.b64), c => c.charCodeAt(0))], { type: a.mime }));
+  const u = URL.createObjectURL(new Blob([Uint8Array.from(atob(a.b64), c => c.charCodeAt(0))], { type: (x => /^(application\/pdf|image\/(jpeg|png|webp|gif))$/.test(x) ? x : 'application/octet-stream')(a.mime) }));
   return (TP.arq[id] = { url: u, nome: a.nome, mime: a.mime });
 }
 async function topoVer(id, lista) {
@@ -339,7 +341,7 @@ async function vTopoNova(id) {
   const sugerir = () => {
     clearTimeout(tm);
     tm = setTimeout(async () => {
-      try { ultima = await api('topo_sugerir', { tipo: (f.tipo.value || 'Marcação'), unidade: f.unidade.value, qtd: num(f.qtd_prevista.value), dias: num(f.dias_previstos.value), desde: f.data.value || hoje() }); } catch (e) { ultima = null; }
+      try { ultima = await api('topo_sugerir', { tipo: (f.tipo.value || 'Marcação'), unidade: f.unidade.value, qtd: tpNum(f.qtd_prevista.value), dias: num(f.dias_previstos.value), desde: f.data.value || hoje() }); } catch (e) { ultima = null; }
       desenharQuem(ultima);
     }, 350);
   };
@@ -355,7 +357,7 @@ async function vTopoNova(id) {
       for (const x of f.anexos.files) anexos.push(await tpLer(x));
       const r = await api('topo_salvar', {
         demanda: { id: d && d.id, obra_id: f.obra_id.value, obra_nome: f.obra_nome.value, cidade: f.cidade.value, tipo: (f.tipo.value || ''), servico: f.servico.value, local: f.local.value, descricao: f.descricao.value,
-          unidade: f.unidade.value, qtd_prevista: num(f.qtd_prevista.value), dias_previstos: num(f.dias_previstos.value), data: f.data.value, topografo_id: f.topografo_id.value, prioridade: f.urgente.checked ? 'Urgente' : 'Normal', motivo: f.motivo ? f.motivo.value : '' },
+          unidade: f.unidade.value, qtd_prevista: tpNum(f.qtd_prevista.value), dias_previstos: num(f.dias_previstos.value), data: f.data.value, topografo_id: f.topografo_id.value, prioridade: f.urgente.checked ? 'Urgente' : 'Normal', motivo: f.motivo ? f.motivo.value : '' },
         anexos, remover: $$('input[name=rem]:checked', f).map(x => x.value)
       });
       toast(r.msg);
@@ -474,7 +476,7 @@ async function vTopoLancar(id, qs) {
     b.disabled = true; b.textContent = 'Enviando…';
     try {
       const c = await local();
-      const res = await topoEnviar('topo_lancar', { demanda: d.id, id: x ? x.id : '', data: f.data.value, qtd: num(f.qtd.value), terminou: terminou(), obs: f.obs.value, arquivo_usado: usado(),
+      const res = await topoEnviar('topo_lancar', { demanda: d.id, id: x ? x.id : '', data: f.data.value, qtd: tpNum(f.qtd.value), terminou: terminou(), obs: f.obs.value, arquivo_usado: usado(),
         fotos: novas.fotos, croquis: novas.croquis, arquivos: novas.arquivos, remover: [...tirar], lat: c ? c.latitude : '', lng: c ? c.longitude : '' });
       toast(res.msg);
       await topoCarregar(true).catch(() => {});

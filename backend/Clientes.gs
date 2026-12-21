@@ -9,7 +9,7 @@
  * - Diário: só os dias que o engenheiro liberou (Diarios.cliente = Sim). Financeiro: contratos das empreiteiras
  *   (contratado, medido, pago, saldo) e medições aprovadas/pagas, com o PDF arquivado.
  */
-const CLI_GERAIS_ = ['sessao', 'trocarSenha', 'notificacoes', 'push_registrar', 'push_remover', 'push_teste'];
+const CLI_GERAIS_ = ['sessao', 'trocarSenha', 'sair', 'notificacoes', 'push_registrar', 'push_remover', 'push_teste'];
 const CLI_MODULOS_ = { cronograma: 'Cronograma', diario: 'Diário de obra', fvs: 'Qualidade (FVS)', financeiro: 'Financeiro (contratos, medições e pagamentos)', documentos: 'Documentos (contratos, aditivos, ART, projetos…)', contratacoes: 'Contratações (aprovar propostas de empreiteiros e assinar contratos)' };
 const CLI_MODELOS_ = { gestao: ['cronograma', 'diario', 'fvs', 'financeiro', 'documentos', 'contratacoes'], global: ['cronograma', 'diario', 'fvs', 'documentos'] };
 const CLI_COR_PADRAO_ = '#1D6F5F';
@@ -79,7 +79,11 @@ function cliPub_(c, u) {
  * escolhida (q.obra; sem ela, o primeiro empreendimento) */
 function cliCtx_(q, ctx) {
   let id = ctx.u.cliente_id;
-  if (!id) { if (!ctx.admin) throw new Error('Área do portal do cliente.'); id = q.cliente; }
+  if (!id) {
+    if (!ctx.admin) throw new Error('Área do portal do cliente.');
+    if (ROTAS[q.acao].lock) throw new Error('Pré-visualização do administrador: só leitura (quem assina, autoriza e aceita é o cliente).');
+    id = q.cliente;
+  }
   const c = cliAchar_(id);
   if (!c || (!sim_(c.ativo) && !ctx.admin)) throw new Error('O acesso deste cliente está desativado. Fale com a Size.');
   const mod = ROTAS[q.acao].cli;
@@ -212,7 +216,7 @@ function cliFvs_(q, ctx) {
   const et = {};
   obraTab_(ctx, 'Etapas').all().forEach(e => { et[String(e.codigo)] = e.nome; });
   return {
-    fvs: cliFvsLista_(ctx).map(f => ({ id: String(f.id), numero: f.numero, servico: f.servico || f.modelo_nome, etapa: et[String(f.etapa)] || '', aprovado_em: fmtVal_(f.aprovado_em), pdf: !!f.pdf_id }))
+    fvs: cliFvsLista_(ctx).map(f => ({ id: String(f.id), numero: f.numero !== '' ? numFvs_(num_(f.numero)) : '', servico: f.servico || f.modelo_nome, etapa: et[String(f.etapa)] || '', aprovado_em: fmtVal_(f.aprovado_em), pdf: !!f.pdf_id }))
       .sort((a, b) => String(b.aprovado_em).localeCompare(String(a.aprovado_em)))
   };
 }
@@ -333,7 +337,10 @@ function cliNotif_(ctx) {
       const dias = (Date.now() - p.cli_enviado_em.getTime()) / 864e5;   // depois de 2 dias sem resposta sai um lembrete (aviso novo)
       add(op + 'c|' + p.numero + '|' + fmtVal_(p.cli_enviado_em) + (dias > 2 ? '|lembrete' : ''), 'cli_compra', (dias > 2 ? 'Lembrete: ' : '') + 'compra para autorizar' + (p.frente ? ' · ' + p.frente : ''), p.motivo || p.numero, '#/c/compra/' + encodeURIComponent(p.numero), p.cli_enviado_em);
     });
-    if (mods.indexOf('fvs') >= 0) cliFvsLista_(cx).filter(f => novo(f.aprovado_em)).forEach(f => add(op + 'f|' + f.id, 'cli_fvs', 'FVS ' + (f.numero || '') + ' aprovada', f.servico || f.modelo_nome, '#/c/qualidade', f.aprovado_em));
+    // compra que ele autorizou e a Size cancelou (informativo)
+    if (mods.indexOf('compras') >= 0) obraTab_(cx, 'Pedidos').all().filter(p => p.status === 'Cancelado' && cliAutorizou_(p) && novo(p.atualizado_em))
+      .forEach(p => add(op + 'c|' + p.numero + '|cancelada', 'cli_compra', 'Compra cancelada pela Size' + (p.fornecedor ? ' · ' + p.fornecedor : ''), p.motivo || p.numero, '#/c/compra/' + encodeURIComponent(p.numero), p.atualizado_em));
+    if (mods.indexOf('fvs') >= 0) cliFvsLista_(cx).filter(f => novo(f.aprovado_em)).forEach(f => add(op + 'f|' + f.id, 'cli_fvs', (f.numero !== '' ? numFvs_(num_(f.numero)) : 'FVS') + ' aprovada', f.servico || f.modelo_nome, '#/c/qualidade', f.aprovado_em));
     if (mods.indexOf('contratacoes') >= 0) obraTab_(cx, 'Contratacoes').all().filter(x => x.status === CTC_ST_.cli).forEach(x => add(op + 'ctc|' + x.id + '|' + fmtVal_(x.cli_enviado_em), 'cli_ctc', 'Contratação para aprovar: ' + x.titulo, 'propostas de empreiteiros', '#/c/contratacao/' + encodeURIComponent(x.id), x.cli_enviado_em));
     try { cliNotifAss_(ctx, cx, (id, etapa, texto, resumo, rota, quando) => add(op + id, etapa, texto, resumo, rota, quando)); } catch (x) { /* não derruba o sino */ }
   });
@@ -661,10 +668,13 @@ function cliOrcamento_(q, ctx) {
   const ant = revs.filter(x => num_(x.revisao) < num_(p.revisao)).pop();
   o.revisoes = revs.map(x => ({ id: String(x.id), rotulo: propRotulo_(x), status: x.status }));
   o.diferencas = ant ? Object.assign({ de: propRotulo_(ant) }, cliOrcDif_(cliOrcPub_(ant), o)) : null;
-  o.comentarios = propComentarios_(p.numero);
+  // considerações de outro cliente (orçamento antigo do mesmo número) não aparecem
+  const meus = {}; central_('PropostaComentarios').all().forEach(c => { if (c.cliente_id && String(c.cliente_id) !== String(ctx.cli.id)) meus[String(c.id)] = 1; });
+  o.comentarios = propComentarios_(p.numero).filter(c => !meus[String(c.id)]);
   o.anexos = propAnexos_(p.numero, true).map(a => ({ id: a.id, nome: a.nome, descricao: a.descricao, mime: a.mime, tamanho: a.tamanho, item: a.item, itens: a.itens, em: a.em }));
   o.pode_comentar = p.status === 'Enviado';
-  o.pode_aceitar = p.status === 'Enviado' && !p.aceite_json;
+  o.vencido = !!o.validade_ate && o.validade_ate < Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd');
+  o.pode_aceitar = p.status === 'Enviado' && !p.aceite_json && !o.vencido;
   o.empresa = String(config_().EMPRESA || 'Size Engenharia');
   // virou obra que ele acompanha: atalho para o painel da obra
   if (p.obra_id && cliEmpsU_(ctx.cli, ctx.u).some(e => e.obra === String(p.obra_id))) o.obra_id = String(p.obra_id);
@@ -682,7 +692,7 @@ function cliOrcComentar_(q, ctx) {
     desc = 'Anexo: ' + a.nome;
   } else if (q.item) { const l = propItens_(p.id).find(x => String(x.codigo) === String(q.item) && x.tipo !== 'E'); if (!l) throw new Error('Item não encontrado.'); desc = l.descricao; }
   central_('PropostaComentarios').insert({ id: 'PC-' + Utilities.getUuid().slice(0, 8), proposta: p.id, numero: p.numero, item: q.item ? String(q.item) : '', item_desc: desc, tipo: tipo,
-    texto: texto.slice(0, 2000), autor_tipo: 'cliente', autor: ctx.u.nome, em: new Date(), status: 'aberto' });
+    texto: texto.slice(0, 2000), autor_tipo: 'cliente', autor: ctx.u.nome, em: new Date(), status: 'aberto', cliente_id: String(ctx.cli.id) });
   log_(ctx, 'cliente_comentario', propRotulo_(p) + ' · ' + tipo);
   return { msg: 'Enviado à Size. Você recebe a resposta aqui.' };
 }
@@ -766,11 +776,14 @@ function cliOrcAceitar_(q, ctx) {
   const T = central_('Propostas'), p = cliPropAchar_(ctx, q.id);
   if (p.status !== 'Enviado') throw new Error('Esta revisão não está mais em negociação.');
   if (p.aceite_json) throw new Error('Este orçamento já foi aceito.');
+  const venc = cliOrcPub_(p).validade_ate;
+  if (venc && venc < Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd')) throw new Error('Esta proposta venceu em ' + venc.split('-').reverse().join('/') + '. Peça à Size uma revisão atualizada.');
   const nome = String(q.nome || '').trim();
   if (nome.length < 5) throw new Error('Informe o seu nome completo para registrar o aceite.');
   if (!q.concordo) throw new Error('Confirme que leu e aceita o orçamento.');
   const t = propCalc_(p, propItens_(p.id)).total, a = { nome: nome.slice(0, 120), doc: String(q.doc || '').trim().slice(0, 30), usuario: ctx.u.nome, login: ctx.u.login, em: agora_(), revisao: propRotulo_(p), total: t.preco };
   if (q.arquivo && q.arquivo.b64) { const f = cliArquivoSalvar_(q.arquivo, cliPasta_(String(p.numero)), 'Aceite ' + propRotulo_(p)); a.arquivo_id = f.id; a.arquivo_nome = f.nome; }
+  a.cliente_id = String(ctx.cli ? ctx.cli.id : ctx.u.cliente_id || '');
   p.aceite_json = JSON.stringify(a);
   p.status = 'Aprovado'; p.decidido_em = new Date(); p.atualizado_em = new Date(); p.atualizado_por = 'Cliente: ' + ctx.u.nome;
   propHist_(p, ctx, 'Aceito pelo cliente', nome + (a.arquivo_nome ? ' · contrato anexado' : '') + ' · ' + propRotulo_(p));
@@ -780,7 +793,7 @@ function cliOrcAceitar_(q, ctx) {
 }
 /* contrato que a Size anexou ou o arquivo que o cliente mandou no aceite */
 function cliOrcArquivo_(q, ctx) {
-  const p = cliPropAchar_(ctx, q.id), a = propAceite_(p) || {}, id = q.qual === 'aceite' ? a.arquivo_id : p.contrato_id;
+  const p = cliPropAchar_(ctx, q.id), a0 = propAceite_(p) || {}, a = !a0.cliente_id || !ctx.cli || String(a0.cliente_id) === String(ctx.cli.id) ? a0 : {}, id = q.qual === 'aceite' ? a.arquivo_id : p.contrato_id;
   if (!id) throw new Error('Arquivo não disponível.');
   const f = DriveApp.getFileById(id);
   return { nome: f.getName(), mime: f.getMimeType(), b64: Utilities.base64Encode(f.getBlob().getBytes()) };
@@ -790,6 +803,9 @@ function cliOrcArquivo_(q, ctx) {
 function propPortal_(q, ctx) {
   const T = central_('Propostas'), p = propAchar_(q.id);
   if (q.cliente_id && !central_('Clientes').all().some(c => String(c.id) === String(q.cliente_id))) throw new Error('Cliente não encontrado.');
+  if (p.aceite_json && String(q.cliente_id || '') !== String(p.cliente_id || '')) throw new Error('Este orçamento já foi aceito pelo cliente: não dá para tirar nem trocar o cliente (use "Copiar como novo").');
+  if (p.cliente_id && q.cliente_id && String(q.cliente_id) !== String(p.cliente_id) && (p.enviado_em || central_('PropostaComentarios').all().some(c => String(c.numero) === String(p.numero))))
+    throw new Error('Este orçamento já foi enviado a outro cliente: use "Copiar como novo" para o outro cliente.');
   p.cliente_id = q.cliente_id ? String(q.cliente_id) : '';
   // ligou ao cliente: o que estiver vazio no orçamento vem do cadastro dele (CNPJ, contato, telefone, e-mail, cidade)
   const cc = p.cliente_id ? central_('Clientes').all().find(c => String(c.id) === p.cliente_id) : null;
@@ -903,7 +919,8 @@ function cliRelAndamento_(q, ctx) {
   cliDiariosLib_(ctx).forEach(d => { lib[d._dia] = 1; });
   const et = {};
   obraTab_(ctx, 'Etapas').all().forEach(e => { et[String(e.codigo)] = e.nome; });
-  r.fotos = obraTab_(ctx, 'FotosExec').all().filter(f => { const d = ymd_(f.data); return lib[d] && d >= r.de && d <= r.ate; })
+  // fotos vêm do diário: só para quem tem a área Diário liberada (como cli_diarios e cli_foto)
+  r.fotos = (ctx.mods || []).indexOf('diario') < 0 ? [] : obraTab_(ctx, 'FotosExec').all().filter(f => { const d = ymd_(f.data); return lib[d] && d >= r.de && d <= r.ate; })
     .sort((a, b) => String(b.data).localeCompare(String(a.data))).slice(0, 8).map(f => {
       let b64 = '';
       try { b64 = Utilities.base64Encode(DriveApp.getFileById(f.mini_id || f.file_id).getBlob().getBytes()); } catch (e) { /* foto apagada */ }

@@ -156,7 +156,7 @@ function desenhar() {
       const w = window.open('', '_blank');
       try {
         const a = await api('forn_arquivo', { numero: b.dataset.num, id: b.dataset.comp });
-        const bytes = Uint8Array.from(atob(a.b64), c => c.charCodeAt(0)), u = URL.createObjectURL(new Blob([bytes], { type: a.mime }));
+        const bytes = Uint8Array.from(atob(a.b64), c => c.charCodeAt(0)), u = URL.createObjectURL(new Blob([bytes], { type: (x => /^(application\/pdf|image\/(jpeg|png|webp|gif))$/.test(x) ? x : 'application/octet-stream')(a.mime) }));
         if (w) w.location = u; else location.href = u;
       } catch (x) { if (w) w.close(); toast(x.message, 1); }
     };

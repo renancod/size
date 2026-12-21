@@ -75,9 +75,15 @@ function climaLimpo_(c, dia) {
     tipo: dia > hoje ? 'previsão' : dia === hoje ? 'hoje (atualiza a cada salvamento)' : 'registrado', fonte: 'Open-Meteo', em: fmtVal_(new Date())
   };
 }
+/* a condição do dia segue a sugestão do clima enquanto ninguém escolheu outra
+ * (vazia, igual à sugestão, ou o "Trabalhável" automático de quando o diário foi salvo sem clima) */
+function condicaoSegueSugestao_(d) {
+  return !d.condicao || d.condicao === d.sugestao || (!d.sugestao && d.condicao === 'Trabalhável');
+}
 function gravarClima_(d, c, dia) {
   const cl = climaLimpo_(c, dia);
   if (!cl || d.clima_final === 'Sim') return false;
+  if (condicaoSegueSugestao_(d)) d.condicao = cl.sugestao;
   d.clima_json = JSON.stringify(cl); d.chuva_manha = cl.manha.mm; d.chuva_tarde = cl.tarde.mm; d.chuva_trabalho = cl.mm_trabalho; d.chuva_dia = cl.mm_dia;
   d.tmin = cl.tmin; d.tmax = cl.tmax; d.vento = cl.vento; d.sugestao = cl.sugestao;
   if (dia < hojeYmd_()) d.clima_final = 'Sim'; // dia encerrado: o clima fica gravado
@@ -98,7 +104,6 @@ function execClimaSalvar_(q, ctx) {
   coordsObra_(ctx, q.gps);
   if (!d) return { msg: 'Sem diário nesse dia.' };
   if (!gravarClima_(d, q.clima, dia)) return { msg: 'Clima já registrado.' };
-  if (!d.condicao) d.condicao = d.sugestao;
   obraTab_(ctx, 'Diarios').update(d);
   return { msg: 'Clima registrado.' };
 }
@@ -158,7 +163,8 @@ function calcExec_(ctx, ate) {
   const porItem = {};
   prod.forEach(p => { if (ymd_(p.data) <= hoje) (porItem[p.item_id] = porItem[p.item_id] || []).push(p); });
   // conta dias de trabalho entre a e b: úteis não parados + dias extras (aditivo) em que houve produção
-  const diasTrab = (a, b, comProd) => { let n = 0; for (let s = a; s <= b; s = addDias_(s, 1)) if (util(s) ? !parado[s] : comProd[s]) n++; return n; };
+  // (dia parado por chuva em que ainda assim houve produção conta como trabalhado, senão a média fica inflada)
+  const diasTrab = (a, b, comProd) => { let n = 0; for (let s = a; s <= b; s = addDias_(s, 1)) if (util(s) ? !parado[s] || comProd[s] > 0 : comProd[s]) n++; return n; };
   const uteis = (a, b) => { let n = 0; for (let s = a; s <= b; s = addDias_(s, 1)) if (util(s)) n++; return n; };
   const somaUteis = (a, n) => { let s = a, k = 0; while (true) { if (util(s)) { k++; if (k >= n) return s; } s = addDias_(s, 1); if (s > addDias_(a, 3650)) return ''; } };
 
@@ -174,7 +180,7 @@ function calcExec_(ctx, ate) {
     const media = n ? exec / n : (dia[hoje] || 0);
     // últimos 7 dias de trabalho
     let k = 0, s7 = ateCalc, e7 = 0;
-    while (primeiro && k < 7 && s7 >= primeiro) { if (util(s7) ? !parado[s7] : dia[s7]) { k++; e7 += dia[s7] || 0; } s7 = addDias_(s7, -1); }
+    while (primeiro && k < 7 && s7 >= primeiro) { if (util(s7) ? !parado[s7] || dia[s7] > 0 : dia[s7]) { k++; e7 += dia[s7] || 0; } s7 = addDias_(s7, -1); }
     const media7 = k ? e7 / k : media;
     const saldo = Math.max(0, prev - exec);
     const iniRest = dia[hoje] ? addDias_(hoje, 1) : hoje, de = ini && ini > iniRest ? ini : iniRest;
@@ -341,6 +347,7 @@ function execEtapaSalvar_(q, ctx) {
   const acima = [];
   orcUsados.forEach(u => { programado[u.oi.id] = (programado[u.oi.id] || 0) + u.qtd; });
   orcUsados.forEach(u => { const p = programado[u.oi.id], t = num_(u.oi.qtd); if (p > t + 0.0001 && !acima.some(a => a.indexOf(u.oi.servico) === 0)) acima.push(u.oi.servico + ' (' + nfmt_(p) + ' de ' + nfmt_(t) + ' ' + u.oi.unidade + ')'); });
+  fvsChecarModelos_(novos.map(n => n.fvs_modelo));
   if (nova) E.insert(e); else E.update(e);
   I.insertMany(linhas);
   const fvsAbertas = fvsAbrirParaItens_(ctx, e, linhas.map((l, i) => ({ item: l, modelo: novos[i].fvs_modelo })));
@@ -368,8 +375,10 @@ function execItemAlterar_(q, ctx) {
   }
   ['inicio', 'termino'].forEach(k => { if (q[k] && ymd_(q[k]) !== ymd_(i[k])) mud.push([k, i[k], dataDe_(q[k])]); });
   if (!mud.length) throw new Error('Nada mudou.');
+  // confere as datas antes de gravar: mudança recusada não pode ficar no histórico nem no relatório
+  const nova = k => { const m = mud.find(x => x[0] === k); return m ? m[2] : i[k]; };
+  if (ymd_(nova('termino')) < ymd_(nova('inicio'))) throw new Error('O término ficou antes do início.');
   mud.forEach(m => { alteracao_(ctx, 'item', i.id, m[0], m[1], m[2], motivo); i[m[0]] = m[2]; });
-  if (ymd_(i.termino) < ymd_(i.inicio)) throw new Error('O término ficou antes do início.');
   I.update(i);
   log_(ctx, 'exec_item_alterar', i.id + ' ' + mud.map(m => m[0]).join(','));
   return { msg: 'Alteração registrada: ' + mud.map(m => ({ qtd_prevista: 'quantidade', inicio: 'início', termino: 'término' }[m[0]])).join(', ') + '.' };
@@ -432,6 +441,12 @@ function execExigeContratos_(ctx, q) {
   obraTab_(ctx, 'EtapaItens').all().forEach(i => { its[i.id] = i.etapa; });
   [].concat(q.lancamentos || []).forEach(l => { if (its[l.item_id]) ets[its[l.item_id]] = 1; });
   [].concat(q.equipes || []).forEach(e => { if (e && e.etapa) ets[e.etapa] = 1; });
+  const dia = ymd_(q.data) || hojeYmd_(), fech = medContratosFechados_(ctx), comQtd = {};
+  [].concat(q.lancamentos || []).forEach(l => { if (its[l.item_id] && num_(l.qtd) > 0) comQtd[its[l.item_id]] = 1; });
+  obraTab_(ctx, 'Etapas').all().filter(e => comQtd[e.codigo] && e.contrato_id && fech[String(e.contrato_id)] && fech[String(e.contrato_id)].dia && dia > fech[String(e.contrato_id)].dia).slice(0, 1).forEach(e => {
+    const f = fech[String(e.contrato_id)];
+    throw new Error('O contrato nº ' + f.rotulo + ' da frente ' + e.nome + ' está ' + f.status.toLowerCase() + ' desde ' + dataTxt_(f.dia) + ': ligue a frente a outro contrato antes de lançar.');
+  });
   obraTab_(ctx, 'Etapas').all().filter(e => ets[e.codigo] && !frenteContratoOk_(e)).slice(0, 1).forEach(e => {
     throw new Error('A frente ' + e.nome + ' não tem contrato: ligue a um contrato assinado ou marque "Sem contrato" com a explicação (Execução → editar a frente).');
   });
@@ -470,15 +485,32 @@ function execDiarioSalvar_(q, ctx) {
     const T = obraTab_(ctx, 'EquipesDia'), etapasEq = {};
     [].concat(q.equipes).forEach(e => { etapasEq[e.etapa] = 1; });
     [].concat(q.etapas || []).forEach(e => { etapasEq[e] = 1; });
-    T.removeWhere(e => ymd_(e.data) === dia && etapasEq[e.etapa]);
-    T.insertMany([].concat(q.equipes).filter(e => e && e.etapa && (e.equipe || num_(e.pessoas) > 0)).map(e => ({
+    // o encarregado só substitui as equipes que ele mesmo lançou; as de outro encarregado no mesmo dia e frente ficam
+    // (rascunho antigo no celular ou envio da fila offline não apagam a equipe do colega). O engenheiro substitui tudo.
+    const minha = e => regra.eng || !e.usuario || String(e.usuario) === String(ctx.u.nome);
+    const outras = T.all().filter(e => ymd_(e.data) === dia && etapasEq[e.etapa] && !minha(e));
+    T.removeWhere(e => ymd_(e.data) === dia && etapasEq[e.etapa] && minha(e));
+    // a tela reenvia também as equipes dos colegas: essas não são gravadas de novo (não duplica)
+    const nomeEq = e => norm_(String(e.equipe || 'Equipe').trim()), usadas = {};
+    const doColega = e => {
+      const achar = exato => outras.findIndex((o, j) => !usadas[j] && String(o.etapa) === String(e.etapa) && nomeEq(o) === nomeEq(e)
+        && (!exato || num_(o.pessoas) === Math.max(0, Math.round(num_(e.pessoas)))));
+      let j = achar(true);
+      if (j < 0 && nomeEq(e) !== norm_('Equipe')) j = achar(false);   // mesmo nome (não o genérico): é a equipe do colega
+      if (j < 0) return false;
+      usadas[j] = 1; return true;
+    };
+    T.insertMany([].concat(q.equipes).filter(e => e && e.etapa && (e.equipe || num_(e.pessoas) > 0)).filter(e => !doColega(e)).map(e => ({
       diario: d.numero, data: dataDe_(dia), etapa: e.etapa, equipe: String(e.equipe || 'Equipe').trim(), pessoas: Math.max(0, Math.round(num_(e.pessoas))), usuario: ctx.u.nome
     })));
   }
   // clima do dia (o app manda o que consultou na Open-Meteo); depois que o dia acaba fica gravado
   coordsObra_(ctx, q.gps);
+  // o app reenvia a condição que já estava gravada; só conta como escolha do usuário quando ela muda.
+  // Assim a condição automática acompanha o clima atualizado (chuva da tarde, clima completado depois).
+  const condAntes = d.condicao || '';
   if (q.clima) gravarClima_(d, q.clima, dia);
-  if (q.condicao && CONDICOES_.indexOf(q.condicao) >= 0) d.condicao = q.condicao;
+  if (q.condicao && CONDICOES_.indexOf(q.condicao) >= 0 && q.condicao !== condAntes) d.condicao = q.condicao;
   else if (!d.condicao) d.condicao = d.sugestao || 'Trabalhável';
   if (q.ocorrencias !== undefined) d.ocorrencias = String(q.ocorrencias || '').slice(0, 5000);
   if (q.obs !== undefined) d.obs = String(q.obs || '').slice(0, 5000);
@@ -509,6 +541,8 @@ function execFoto_(q, ctx) {
   if (cid) { const ja = F.all().find(f => String(f.cliente_id) === cid); if (ja) return { msg: 'Foto já enviada.', id: ja.id }; }
   if (!q.foto || !q.foto.b64) throw new Error('Foto vazia.');
   if (q.foto.b64.length > 9000000) throw new Error('Foto grande demais.');
+  const rev = diarioDo_(ctx, dia, false);
+  if (rev && rev.status === 'Revisado' && !pode_(ctx, 'exec_planejar')) throw new Error('Este diário já foi revisado pelo engenheiro. Peça a ele para incluir a foto.');
   const d = diarioDo_(ctx, dia, true), pasta = pastaDiario_(ctx, dia), nome = 'RDO' + ('00' + d.numero).slice(-3) + '_' + stamp_() + '_' + Utilities.getUuid().slice(0, 4) + '.jpg';
   const f = pasta.createFile(Utilities.newBlob(Utilities.base64Decode(q.foto.b64), 'image/jpeg', nome));
   let mini = '';

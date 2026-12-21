@@ -160,7 +160,7 @@ async function vRelObra() {
       <section class="card rel-sec"><div class="rel-h"><b>1</b><div><h3>Modelo</h3><small>Para quem é o relatório</small></div></div><div class="rel-tipos ro-mods" id="roMods"></div></section>
       <section class="card rel-sec"><div class="rel-h"><b>2</b><div><h3>Período</h3><small>O avanço "no período" e as fotos usam estas datas; o acumulado é sempre até a data final</small></div></div>
         <div class="rel-atalhos" id="roAt"></div>
-        <div class="g2"><label>De<input type="date" id="roDe"></label><label>Até<input type="date" id="roAte"></label></div>
+        <div class="g2"><label>De<input type="date" id="roDe" max="${hoje()}"></label><label>Até<input type="date" id="roAte" max="${hoje()}"></label></div>
         <label class="ck"><input type="checkbox" id="roFotos"> Incluir as fotos do período (últimas 6 dos diários)</label></section>
       <section class="card rel-sec"><div class="rel-h"><b>3</b><div><h3>Resumo</h3><small>Sugestão automática — edite à vontade</small></div></div>
         <textarea id="roTxt" rows="8" placeholder="Resumo que abre o relatório"></textarea>

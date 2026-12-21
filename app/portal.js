@@ -142,7 +142,7 @@ function pcNav() {
   const C = pcCli(), E = pcEmp(), ob = !!E, orc = C.ve_orcamentos !== false && (!ob || C.orcamentos > 0), vs = pcVarios(), naObra = pcNaObra();
   PC.modo = naObra ? 'obra' : 'principal';
   const nav = naObra
-    ? [['#/c', 'Início', 'back', true, 'pc-voltar'], ['#/c/obra/' + enc(E.id || '_'), 'Painel', 'grid', true], ['#/c/compras', 'Compras', 'cart', pcTem('compras')], ['#/c/contratacoes', 'Contratações', 'send', pcTem('contratacoes')], ['#/c/assinaturas', 'Assinaturas', 'pen', true], ['#/c/cronograma', 'Cronograma', 'cal', pcTem('cronograma')], ['#/c/diario', 'Diário', 'camera', pcTem('diario')],
+    ? [['#/c', 'Início', 'back', true, 'pc-voltar'], ['#/c/obra/' + enc(E.id || '_'), 'Painel', 'grid', true], ['#/c/compras', 'Compras', 'cart', pcTem('compras')], ['#/c/contratacoes', 'Contratações', 'send', pcTem('contratacoes')], ['#/c/assinaturas', 'Assinaturas', 'pen', ['contratacoes', 'financeiro', 'documentos'].some(pcTem)], ['#/c/cronograma', 'Cronograma', 'cal', pcTem('cronograma')], ['#/c/diario', 'Diário', 'camera', pcTem('diario')],
       ['#/c/qualidade', 'Qualidade', 'shield', pcTem('fvs')], ['#/c/financeiro', 'Financeiro', 'money', pcTem('financeiro')], ['#/c/documentos', 'Documentos', 'book', pcTem('documentos')],
       ['#/c/relatorios', 'Relatórios', 'pdf', pcTem('cronograma') || pcTem('diario') || pcTem('financeiro')]].filter(x => x[3])
     : [['#/c', 'Início', 'home', true], ['#/c/orcamentos', 'Orçamentos', 'file', orc], ['#/c/enviar', 'Enviar', 'upload', true], ['#/c/conta', 'Conta', 'user', true]].filter(x => x[3]);
@@ -218,7 +218,7 @@ async function pcPdf(acao, id) {
   try {
     const r = await pcApi(acao, { id }), bin = atob(r.b64), u8 = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-    const url = URL.createObjectURL(new Blob([u8], { type: r.mime || 'application/pdf' }));
+    const url = URL.createObjectURL(new Blob([u8], { type: (x => /^(application\/pdf|image\/(jpeg|png|webp|gif))$/.test(x) ? x : 'application/octet-stream')(r.mime || 'application/pdf') }));
     if (w) w.location = url; else location.href = url;
   } catch (e) { if (w) w.close(); toast(e.message, 1); }
 }
@@ -288,15 +288,19 @@ async function pcObra(id) {
 }
 
 /* ---------- compras da obra: a Size cota, o cliente escolhe o fornecedor e a condição e autoriza ---------- */
-const PC_CP_SIT = { 'Para autorizar': 'warn', 'Autorizado · a caminho': 'ok', 'Recebido em parte': 'ok', 'Recebido': '', 'Em cotação': '' };
+const PC_CP_SIT = { 'Para autorizar': 'warn', 'Autorizado · a caminho': 'ok', 'Recebido em parte': 'ok', 'Recebido': '', 'Recebido com falta': 'warn', 'Em cotação': '', 'Cancelada': 'err', 'Comprado pela Size': '' };
 const pcCpChip = s => `<span class="pc-chip ${PC_CP_SIT[s] || ''}">${esc(s)}</span>`;
 const pcCpItens = c => esc(c.itens.join(' · ')) + (c.n_itens > c.itens.length ? ` <small>+${c.n_itens - c.itens.length}</small>` : '');
 async function pcCompras() {
   pcTit('Compras');
-  const d = await pcApi('cli_compras'), L = d.compras, aut = L.filter(c => c.status === 'Aguardando cliente'), and = L.filter(c => c.status === 'Aprovado'), fim = L.filter(c => c.status === 'Concluído');
+  const d = await pcApi('cli_compras'), L = d.compras, aut = L.filter(c => c.status === 'Aguardando cliente');
+  // canceladas e as que a Size comprou por conta própria (depois de uma recusa) ficam à parte: não são autorizações dele
+  const outra = c => c.status === 'Cancelado' || c.situacao === 'Comprado pela Size';
+  const and = L.filter(c => c.status === 'Aprovado' && !outra(c)), fim = L.filter(c => c.status === 'Concluído' && !outra(c)), outras = L.filter(outra);
   const linha = c => `<a class="pc-cp-lin pc-lnk" href="#/c/compra/${enc(c.numero)}"><span class="pc-cp-ln1"><b>${esc(c.frente || c.numero)}</b>${pcCpChip(c.situacao)}</span>
       <span class="pc-cp-it">${pcCpItens(c)}</span>
-      <span class="pc-cp-ln3">${c.fornecedor ? `<span>${esc(c.fornecedor)} · ${esc(c.condicao)}</span><b>${brl(c.valor)}</b>` : `<span>${esc(c.numero)}</span>`}</span></a>`;
+      <span class="pc-cp-ln3">${c.cancelada ? `<span>${esc(c.fornecedor || c.numero)} · cancelada pela Size</span><s>${brl(c.cancelada.valor)}</s>`
+        : c.fornecedor && c.valor ? `<span>${esc(c.fornecedor)} · ${esc(c.condicao)}</span><b>${brl(c.valor)}</b>` : `<span>${esc(c.numero)}</span>`}</span></a>`;
   view(`<section class="pc-cp-topo"><div><small>${esc((pcEmp() || {}).nome || '')}</small><h1>Compras da obra</h1><span>A Size cota com os fornecedores. Você escolhe e autoriza: a ordem de compra vai na hora.</span></div>
       <div class="pc-cp-nums"><div><b>${aut.length}</b><small>para autorizar</small></div><div><b>${and.length}</b><small>a caminho</small></div><div><b>${brl(d.total_autorizado)}</b><small>autorizado</small></div></div></section>
     ${aut.length ? `<h2 class="pc-sec">${ic('clock')} Esperando você</h2><div class="pc-cp-lista">${aut.map(c => `<a class="pc-card pc-lnk pc-cp-card" href="#/c/compra/${enc(c.numero)}">
@@ -307,6 +311,7 @@ async function pcCompras() {
         <span class="btn pc-cp-ir">Ver orçamentos e autorizar ${ic('chevron')}</span></a>`).join('')}</div>` : ''}
     ${and.length ? `<h2 class="pc-sec">${ic('truck')} Autorizadas</h2><section class="pc-card pc-cp-lins">${and.map(linha).join('')}</section>` : ''}
     ${fim.length ? `<h2 class="pc-sec">${ic('check')} Recebidas</h2><section class="pc-card pc-cp-lins">${fim.map(linha).join('')}</section>` : ''}
+    ${outras.length ? `<h2 class="pc-sec">${ic('file')} Canceladas ou compradas pela Size</h2><section class="pc-card pc-cp-lins">${outras.map(linha).join('')}</section>` : ''}
     ${L.length ? '' : `<section class="pc-card pc-vazio">${ic('cart')}<b>Nenhuma compra por enquanto</b><span>Quando a Size precisar comprar material para a obra, os orçamentos aparecem aqui para você escolher e autorizar. Você recebe um aviso no celular.</span></section>`}`);
 }
 async function pcCompra(numero) {
@@ -327,10 +332,15 @@ async function pcCompra(numero) {
       ${c.motivo || c.nota ? `<section class="pc-card"><div class="pc-k">${ic('file')} Por que precisamos</div>${c.motivo ? `<p class="pc-cp-mot">${esc(c.motivo)}</p>` : ''}${c.nota ? `<div class="pc-cp-nota"><small>Recado da Size</small>${esc(c.nota)}</div>` : ''}</section>` : ''}
       ${A ? `<section class="pc-card"><div class="pc-k">${ic('cal')} Andamento da frente · ${esc(A.nome)}</div>${pcBarra(A.pct_prev, A.pct_exec)}
         <div class="pc-cp-and"><span><b>${pcPct(A.pct_exec)}</b> executado</span><span>previsto ${pcPct(A.pct_prev)}</span>${A.ini ? `<span>${pcData(A.ini)} a ${pcData(A.fim)}</span>` : ''}</div></section>` : ''}
-      <section class="pc-card"><div class="pc-k">${ic('box')} Materiais</div>${c.itens.map(i => `<div class="pc-cp-mat"><span>${esc(i.descricao)}${i.estoque != null ? `<small>em estoque na obra: ${nf(i.estoque)} ${esc(i.unidade)}</small>` : ''}</span><b>${nf(i.qtd)} ${esc(i.unidade)}</b></div>`).join('')}</section>
+      ${c.cancelada ? `<section class="pc-card pc-cp-nota"><b>Compra cancelada pela Size</b>${c.cancelada.em ? ` em ${pcData(c.cancelada.em)}` : ''}${c.cancelada.motivo ? `<br>Motivo: ${esc(c.cancelada.motivo)}` : ''}<br><small>O fornecedor foi avisado para não entregar. Se você já pagou, fale com a Size.</small></section>` : ''}
+      ${c.falta ? `<section class="pc-card pc-cp-nota"><b>Recebimento encerrado com falta</b><br><small>Parte do material não chegou. Veja abaixo o que foi recebido de cada item.</small></section>` : ''}
+      <section class="pc-card"><div class="pc-k">${ic('box')} Materiais</div>${c.itens.map(i => `<div class="pc-cp-mat"><span>${esc(i.descricao)}${i.estoque != null ? `<small>em estoque na obra: ${nf(i.estoque)} ${esc(i.unidade)}</small>` : ''}${c.oc && (c.status === 'Concluído' || i.recebido) ? `<small>recebido ${nf(i.recebido)} de ${nf(i.qtd)} ${esc(i.unidade)}</small>` : ''}</span><b>${nf(i.qtd)} ${esc(i.unidade)}</b></div>`).join('')}</section>
       ${dec ? `<section class="pc-card pc-cp-dec">${ic('check')}<div><b>Autorizado por ${esc(dec.nome)}</b><small>${pcData(dec.em)} às ${String(dec.em).slice(11, 16)}</small>
         <div>${esc(dec.fornecedor)} · ${esc(dec.condicao)} · <b>${brl(dec.valor)}</b></div>${c.previsao ? `<small>Entrega prevista: ${pcData(c.previsao)}</small>` : ''}${c.recebido_em ? `<small>Recebido na obra em ${pcData(c.recebido_em)}</small>` : ''}
-        ${c.oc ? `<button type="button" class="btn sec pc-cp-oc" data-pdf="oc">${ic('pdf')} Ordem de compra (PDF)</button>` : ''}</div></section>` : ''}
+        ${c.oc ? `<button type="button" class="btn sec pc-cp-oc" data-pdf="oc">${ic('pdf')} Ordem de compra (PDF)</button>` : ''}
+        ${c.nf ? `<button type="button" class="btn sec pc-cp-oc" data-pdf="nf">${ic('pdf')} Nota fiscal${c.nf_numero ? ' ' + esc(c.nf_numero) : ''}</button>` : c.nf_numero ? `<small>Nota fiscal ${esc(c.nf_numero)}${c.nf_data ? ' de ' + pcData(c.nf_data) : ''}</small>` : ''}
+        ${c.comprovante ? `<button type="button" class="btn sec pc-cp-oc" data-pdf="comprovante">${ic('pdf')} Comprovante de pagamento</button>` : ''}
+        ${c.pode_comprovante ? `<button type="button" class="btn sec pc-cp-oc" id="cpComp">${ic('file')} ${c.comprovante ? 'Mandar outro comprovante' : 'Mandar comprovante de pagamento'}</button>` : ''}</div></section>` : ''}
     </div><div class="pc-cp-col">
       ${aberto ? `<h2 class="pc-sec">Orçamentos <small>do mais barato para o mais caro</small></h2><p class="pc-cp-dica">Toque na condição de pagamento que você quer: o fornecedor e o valor ficam escolhidos.</p>${O.map(orc).join('')}` : ''}
     </div></div>
@@ -338,9 +348,12 @@ async function pcCompra(numero) {
       <div class="pc-cp-bts"><button type="button" class="btn sec" id="cpNao">Não autorizar</button><button type="button" class="btn" id="cpSim" disabled>Autorizar compra</button></div></div>` : ''}`);
   $$('[data-pdf]').forEach(b => { b.onclick = async () => {
     const w = window.open('', '_blank');
-    try { const r = await pcApi('cli_compra_arquivo', { numero, id: b.dataset.pdf }), u = URL.createObjectURL(new Blob([Uint8Array.from(atob(r.b64), x => x.charCodeAt(0))], { type: r.mime })); if (w) w.location = u; else location.href = u; }
+    try { const r = await pcApi('cli_compra_arquivo', { numero, id: b.dataset.pdf }), u = URL.createObjectURL(new Blob([Uint8Array.from(atob(r.b64), x => x.charCodeAt(0))], { type: (x => /^(application\/pdf|image\/(jpeg|png|webp|gif))$/.test(x) ? x : 'application/octet-stream')(r.mime) })); if (w) w.location = u; else location.href = u; }
     catch (e) { if (w) w.close(); toast(e.message, 1); }
   }; });
+  if ($('#cpComp')) $('#cpComp').onclick = () => modal('Comprovante de pagamento', `<p style="margin-top:0">Mande o comprovante do pagamento ao fornecedor. Ele fica guardado junto com a compra.</p>
+      <label>Arquivo <small>(PDF ou foto)</small><input type="file" name="arq" accept="application/pdf,image/*" required></label>`, {
+    ok: 'Enviar', onOk: async f => { const arquivo = await lerArquivo(f.arq); if (!arquivo) throw new Error('Escolha o arquivo do comprovante.'); toast((await pcApi('cli_compra_comprovante', { numero, arquivo })).msg); pcCompra(numero); } });
   if (!aberto) return;
   const escolha = () => { const o = O.find(x => x.id === sel.o); return o ? { o, x: o.opcoes.find(y => String(y.i) === String(sel.i)) } : null; };
   $$('input[name=op]').forEach(r => { r.onchange = () => {
@@ -448,7 +461,7 @@ async function pcOrc(id) {
   $$('[data-panx]').forEach(b => { b.onclick = async () => {
     b.disabled = true;
     try {
-      const r = await api('cli_orc_anexo', { id: o.id, anexo: b.dataset.panx }), blob = new Blob([Uint8Array.from(atob(r.b64), c => c.charCodeAt(0))], { type: r.mime }), u = URL.createObjectURL(blob);
+      const r = await api('cli_orc_anexo', { id: o.id, anexo: b.dataset.panx }), blob = new Blob([Uint8Array.from(atob(r.b64), c => c.charCodeAt(0))], { type: (x => /^(application\/pdf|image\/(jpeg|png|webp|gif))$/.test(x) ? x : 'application/octet-stream')(r.mime) }), u = URL.createObjectURL(blob);
       if (/pdf|^image\//.test(r.mime) && window.open(u, '_blank')) setTimeout(() => URL.revokeObjectURL(u), 120000);
       else { const a = document.createElement('a'); a.href = u; a.download = r.nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
     } catch (e) { toast(e.message, 1); }
@@ -496,7 +509,7 @@ async function pcArquivo(id, qual) {
   try {
     const r = await api('cli_orc_arquivo', { id, qual }), bin = atob(r.b64), u8 = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-    const url = URL.createObjectURL(new Blob([u8], { type: r.mime || 'application/pdf' }));
+    const url = URL.createObjectURL(new Blob([u8], { type: (x => /^(application\/pdf|image\/(jpeg|png|webp|gif))$/.test(x) ? x : 'application/octet-stream')(r.mime || 'application/pdf') }));
     if (w) w.location = url; else location.href = url;
   } catch (e) { if (w) w.close(); toast(e.message, 1); }
 }

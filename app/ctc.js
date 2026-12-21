@@ -346,7 +346,7 @@ async function vAss() {
 async function vAssDet(id) {
   const a = (await api('ass_detalhe', { id })).assinatura;
   titulo(a.titulo);
-  if (a.status === 'Assinado' && !a.final) { try { await sgFinal(a.id); a.final = true; } catch (e) { /* tenta de novo na próxima vez */ } }
+  if (a.status === 'Assinado' && !a.final && a.pode_gerir) { try { await sgFinal(a.id); a.final = true; } catch (e) { /* tenta de novo na próxima vez */ } }
   const orig = { contrato_emp: '#/ctr/', medicao: '#/med/', contrato_cli: '' }[a.tipo];
   view(`<div class="xp">${epCab(`<a href="#/ass">Assinaturas</a> / <span class="xcod">${esc(a.codigo)}</span>`, esc(a.titulo), `${sgSt(a.status)}<span>${esc(a.tipo_txt)}</span><span>enviado em ${esc(fdh(a.criado_em))} por ${esc(a.criado_por)}</span>${a.concluido_em ? `<span>concluído em ${esc(fdh(a.concluido_em))}</span>` : ''}`,
       `<button class="btn sec" id="sgPdf">${ic('eye')} ${a.final ? 'PDF assinado' : 'Ver documento'}</button>${orig ? `<a class="btn sec" href="${orig}${enc(a.ref)}">Abrir origem</a>` : ''}`)}

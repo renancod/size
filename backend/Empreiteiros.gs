@@ -283,6 +283,8 @@ function empNaObra_(ctx, cod) {
 function empLigarObra_(q, ctx) {
   exigirObraOuEmp_(ctx, ['exec_lancar', 'exec_planejar', 'contrato_gerir']);
   const e = empAchar_(q.empreiteiro), T = obraTab_(ctx, 'Equipes'), L = central_('EmpObras');
+  const jaNaObra = L.all().some(x => String(x.empreiteiro) === String(e.codigo) && String(x.obra_id) === String(ctx.obra.id));
+  if (!jaNaObra && !ctx.admin && nivelEmp_(ctx.u) !== 'Gerir' && !pode_(ctx, ['contrato_gerir', 'exec_planejar'])) throw new Error('Trazer um empreiteiro novo para a obra é com o engenheiro ou com quem contrata.');
   if (q.equipe) {
     const eq = T.all().find(x => String(x.codigo) === String(q.equipe));
     if (!eq) throw new Error('Equipe não encontrada nesta obra.');
@@ -297,10 +299,16 @@ function empLigarObra_(q, ctx) {
 }
 /* lista curta do cadastro (escolher empreiteiro na obra, convidar para proposta) com a situação dos documentos */
 function empEscolha_(q, ctx) {
-  const F = central_('EmpFuncionarios').all(), D = central_('EmpDocumentos').all();
+  // quem tem nível no cadastro de empreiteiros vê direto; os outros só dentro de uma obra onde contratam ou lançam equipes
+  if (!nivelEmp_(ctx.u)) {
+    if (!q.obra) throw new Error('Você não tem acesso ao cadastro de empreiteiros.');
+    abrirObra_(ctx, q.obra);
+    exigir_(ctx, ['contrato_gerir', 'exec_planejar', 'exec_lancar']);
+  }
+  const F = central_('EmpFuncionarios').all(), D = central_('EmpDocumentos').all(), contatos = ctx.admin || !!nivelEmp_(ctx.u);
   return { empreiteiros: central_('Empreiteiros').all().filter(e => !/^n/i.test(String(e.ativo))).map(e => {
     const qd = empQuadro_(e.codigo, F, D);
-    return { codigo: String(e.codigo), nome: empNome_(e), razao: String(e.razao || ''), doc: String(e.doc || ''), email: String(e.email || ''), telefone: String(e.telefone || ''), especialidades: String(e.especialidades || ''), situacao: qd.situacao, faltam: qd.faltam.length, vencidos: qd.vencidos };
+    return { codigo: String(e.codigo), nome: empNome_(e), razao: contatos ? String(e.razao || '') : '', doc: contatos ? String(e.doc || '') : '', email: contatos ? String(e.email || '') : '', telefone: contatos ? String(e.telefone || '') : '', especialidades: String(e.especialidades || ''), situacao: qd.situacao, faltam: qd.faltam.length, vencidos: qd.vencidos };
   }).sort((a, b) => a.nome.localeCompare(b.nome)) };
 }
 
@@ -360,6 +368,7 @@ function empRelatorio_(q, ctx) {
   links.forEach(l => {
     const o = central_('Obras').all().find(x => String(x.id) === String(l.obra_id));
     if (!o || !o.planilha_id) return;
+    if (!ctx.admin && nivelEmp_(ctx.u) !== 'Gerir' && !(permsDe_(ctx.u, o.id) || []).some(p => ['contrato_ver', 'contrato_gerir', 'medicao_ver'].indexOf(p) >= 0)) { obras.push({ obra: { id: String(o.id), nome: o.nome }, oculto: true }); return; }
     try { obras.push(empRelObra_(Object.assign({}, ctx, { obra: o, ss: SpreadsheetApp.openById(o.planilha_id), perms: Object.keys(PERMISSOES), admin: true }), l.equipe)); }
     catch (err) { obras.push({ obra: { id: String(o.id), nome: o.nome }, erro: err.message }); }
   });

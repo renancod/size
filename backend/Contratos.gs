@@ -242,6 +242,7 @@ function ctrSalvar_(q, ctx) {
   let c = q.id ? ctrAchar_(ctx, q.id) : null;
   const nova = !c;
   if (c && [CTR_ST_.rasc, CTR_ST_.vig].indexOf(c.status) < 0) throw new Error('Contrato ' + c.status.toLowerCase() + ' não pode ser editado (reabra primeiro).');
+  if (c && c.status === CTR_ST_.rasc) { const ap = assDoDoc_(ctx, 'contrato_emp', c.id); if (ap && ap.status === ASS_ST_.ag) throw new Error('Este contrato está em assinatura: cancele a assinatura antes de editar (o PDF assinado tem de bater com o contrato).'); }
   const vigente = !!c && c.status === CTR_ST_.vig, motivo = String(q.motivo || '').trim();
   if (vigente && motivo.length < 5) throw new Error('Contrato vigente: explique o motivo da alteração (fica registrado).');
   const emp = medEmpreiteiro_(ctx, q.empreiteiro);
@@ -267,6 +268,8 @@ function ctrSalvar_(q, ctx) {
     let ordem = 0;
     const orcIds = {};
     obraTab_(ctx, 'OrcItens').all().filter(orcAtivo_).forEach(i => { orcIds[i.id] = 1; });
+    // o que já foi medido (medições enviadas, aprovadas ou pagas) não pode ficar sem cobertura nem mudar de preço
+    const met = atuais.length ? ctrMetricas_(ctx) : {};
     [].concat(q.itens || []).forEach(x => {
       const servico = String(x.servico || '').trim(), unidade = String(x.unidade || '').trim();
       if (!servico && !num_(x.qtd) && !x.id) return;
@@ -280,6 +283,10 @@ function ctrSalvar_(q, ctx) {
       if (x.comp_cod === undefined) delete reg.comp_cod;
       const ex = x.id ? atuais.find(i => String(i.id) === String(x.id)) : null;
       if (x.id && !ex) throw new Error('Linha da planilha não pertence a este contrato.');
+      const medido = ex && met[ex.id] ? r2_(met[ex.id].medido) : 0;
+      if (medido > 0.0001 && qtd < medido - 0.0001) throw new Error('"' + servico + '": já foram medidos ' + medido + ' ' + unidade + '; a quantidade não pode ficar abaixo disso.');
+      if (medido > 0.0001 && Math.abs(unit - num_(ex.unitario)) > 0.000001)
+        throw new Error('"' + servico + '" já tem medição com o preço de ' + brl_(num_(ex.unitario)) + ': o preço não pode mudar, senão muda o valor já medido e pago. Registre a diferença como aditivo.');
       if (ex) { Object.assign(ex, reg); mantidos[ex.id] = 1; I.update(ex); } else linhas.push(Object.assign({ id: 'CI-' + Utilities.getUuid().slice(0, 6), contrato: c.id, ativo: 'Sim' }, reg));
     });
     atuais.filter(i => !mantidos[i.id]).forEach(i => {
@@ -314,6 +321,8 @@ function ctrStatus_(q, ctx) {
   else if (acao === 'cancelar') {
     if (c.status !== S.rasc) throw new Error('Só rascunho pode ser cancelado. Para parar um contrato vigente, use encerrar ou rescindir.');
     if (ligadas.length) throw new Error('Há frentes de trabalho ligadas a este contrato.');
+    const ap = assDoDoc_(ctx, 'contrato_emp', c.id);
+    if (ap && ap.status === ASS_ST_.ag) { ap.status = ASS_ST_.canc; ap.motivo = 'Contrato cancelado'; assHist_(ap, ctx.u.nome, 'Cancelado', 'contrato cancelado'); central_('Assinaturas').update(ap); }
     novo = S.canc;
   } else if (acao === 'reabrir') {
     if ([S.enc, S.resc, S.canc].indexOf(c.status) < 0) throw new Error('Este contrato já está aberto.');
@@ -330,7 +339,11 @@ function ctrAditivo_(q, ctx) {
   if (c.status !== CTR_ST_.vig) throw new Error('Aditivo só em contrato vigente.');
   const tipo = CTR_TIPOS_ADITIVO_.indexOf(q.tipo) >= 0 ? q.tipo : 'Outro', desc = String(q.descricao || '').trim();
   if (desc.length < 5) throw new Error('Descreva o aditivo.');
-  const valor = q.valor === '' || q.valor == null ? 0 : num_(q.valor), nv = q.nova_vigencia ? dataDe_(q.nova_vigencia) : '';
+  let valor = q.valor === '' || q.valor == null ? 0 : num_(q.valor);
+  // supressão sempre reduz o contrato (mesmo se vier sem o sinal de menos); acréscimo não pode reduzir
+  if (tipo === 'Supressão de serviços' && valor > 0) valor = -valor;
+  if (tipo === 'Acréscimo de serviços' && valor < 0) throw new Error('Acréscimo não pode ter valor negativo. Para reduzir o contrato, escolha "Supressão de serviços".');
+  const nv = q.nova_vigencia ? dataDe_(q.nova_vigencia) : '';
   if (nv && c.vigencia_ini && ymd_(nv) < ymd_(c.vigencia_ini)) throw new Error('A nova vigência está antes do início do contrato.');
   // o aditivo só vale assinado: o documento vai para a pasta do contrato no Drive
   const arq = q.arquivo;
