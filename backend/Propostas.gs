@@ -14,6 +14,7 @@ const PROP_STATUS = ['Rascunho', 'Enviado', 'Aprovado', 'Perdido', 'Cancelado', 
 const PROP_BASES = { servicos: 'mão de obra, equipamento e serviços', total: 'custo total' };
 const PROP_CAB_ = { cliente: 150, cliente_doc: 30, contato: 100, telefone: 40, email: 120, empreendimento: 150, local: 200, prazo_txt: 300, pagamento_txt: 500, texto_cliente: 3000, obs: 2000 };
 
+const OBRA_TIPOS_ = { gestao: 'Gestão', global: 'Execução' };
 const propR2_ = n => Math.round((Number(n) || 0) * 100) / 100;
 function propRotulo_(p) { return String(p.numero) + (num_(p.revisao) ? ' rev.' + num_(p.revisao) : ''); }
 function propAchar_(id) {
@@ -175,6 +176,8 @@ function propSalvar_(q, ctx) {
     p[k] = v;
   });
   ['bdi_base', 'gestao_base'].forEach(k => { if (d[k] !== undefined) p[k] = PROP_BASES[d[k]] ? d[k] : 'total'; });
+  // tipo de obra: gestao (a Size gerencia, o cliente paga) ou global (a Size executa e paga); vale quando virar obra
+  if (d.portal_tipo !== undefined) p.portal_tipo = OBRA_TIPOS_[d.portal_tipo] ? d.portal_tipo : '';
   if (d.sinapi_regime !== undefined) p.sinapi_regime = d.sinapi_regime === 'cd' ? 'cd' : 'sd';
   if (nova) { if (p.bdi_base == null) p.bdi_base = 'servicos'; if (p.gestao_base == null) p.gestao_base = 'total'; if (p.validade_dias == null) p.validade_dias = 30; if (!p.data_base) p.data_base = baseHoje_(); }
   p.atualizado_em = new Date();
@@ -359,10 +362,14 @@ function propGerarObra_(q, ctx) {
     nomes.push(nome); nomeDe[e.codigo] = nome;
   });
   obraLocal_({}, q);
+  // o tipo escolhido na hora vale mais que o do orçamento; sem nenhum dos dois, a obra nasce paga pela Size
+  const tipoObra = OBRA_TIPOS_[q.tipo] ? q.tipo : OBRA_TIPOS_[p.portal_tipo] ? p.portal_tipo : '';
   const o = criarObra_(String(q.nome || p.empreendimento).trim(), q.sigla, String(q.endereco || p.local || '').trim(), nomes);
   let r;
   try {
-    if (q.lat !== undefined && String(q.lat || '').trim()) { obraLocal_(o, q); central_('Obras').update(o); }
+    if (q.lat !== undefined && String(q.lat || '').trim()) obraLocal_(o, q);
+    o.quem_paga = tipoObra === 'gestao' ? 'Cliente' : 'Size';
+    central_('Obras').update(o);
     const octx = { u: ctx.u, admin: true, obra: o, perms: Object.keys(PERMISSOES), ss: SpreadsheetApp.openById(o.planilha_id) };
     // contrato principal com o cliente (o contrato assinado do orçamento vai anexado)
     const cc = ccCriar_(octx, { tipo: 'Contrato', numero: String(q.contrato_numero || '').trim() || propRotulo_(p), data: hojeYmd_(), descricao: 'Contrato principal · ' + (p.empreendimento || ''),
@@ -376,12 +383,13 @@ function propGerarObra_(q, ctx) {
   }
   const nServ = r.nServ, nMat = r.nMat;
   p.obra_id = o.id;
+  if (tipoObra) p.portal_tipo = tipoObra;
   p.atualizado_em = new Date(); p.atualizado_por = ctx.u.nome;
-  propHist_(p, ctx, 'Obra gerada', o.id + ' · ' + o.nome);
+  propHist_(p, ctx, 'Obra gerada', o.id + ' · ' + o.nome + (tipoObra ? ' · ' + OBRA_TIPOS_[tipoObra] : ''));
   T.update(p);
   log_(ctx, 'proposta_obra', propRotulo_(p) + ' → ' + o.id + ' ' + o.nome);
   // portal do cliente: a obra entra como empreendimento do cliente do orçamento (com o tipo e a foto do orçamento)
-  const cli = q.portal && p.cliente_id ? propObraPortal_(p, o, q.tipo) : '';
+  const cli = q.portal && p.cliente_id ? propObraPortal_(p, o, tipoObra, tipoObra === 'gestao' && sim_(q.compras)) : '';
   return { msg: 'Obra ' + o.nome + ' criada com ' + plural_(etapas.length, 'frente geral', 'frentes gerais') + ', ' + plural_(nServ, 'serviço', 'serviços') + ' e ' + plural_(nMat, 'material', 'materiais') + ' no orçamento da obra.'
     + (cli ? ' ' + cli + ' já acompanha a obra pelo portal.' : ''), obra_id: String(o.id), portal: cli };
 }

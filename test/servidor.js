@@ -313,6 +313,9 @@ console.log(G.rodar('criarObraAvaResidence()'));
   console.log('Empreiteiros: login emp / Obra#Teste26 (Elisa · setor de empreiteiros) · proposta:', k1.find(l => l.nome === 'Hidro Reparos').url.replace(/^https?:\/\/[^?]*\//, 'http://localhost:5173/'));
 }
 
+// exemplo com dados reais, só na máquina de quem tem o arquivo (fora do repositório)
+if (fs.existsSync(path.join(__dirname, 'demo.local.js'))) require('./demo.local.js')({ adm, d });
+
 const local = u => u.replace(/^https?:\/\/[^/]+\/[^?]*/, 'http://localhost:5173/fornecedor.html');
 console.log('Portal (cotação PB-0002):', local(com('forn_link', { fornecedor: 'F003', numeros: [p2] }).url));
 console.log('Portal (compra PB-0005):', local(com('forn_link', { fornecedor: 'F001', numeros: [p5] }).url));

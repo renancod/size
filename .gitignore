@@ -1,3 +1,6 @@
 node_modules/
 .claude/
 *.log
+
+# dados reais de obra usados só no simulador desta máquina (o repositório é público)
+test/*.local.js

@@ -207,6 +207,12 @@ const ROTAS = {
   cc_arquivo: { obra: true, perm: ['orc_ver', 'orc_gerir'], fn: ccArquivo_ },
   crono_obra: { obra: true, perm: ['orc_ver', 'orc_gerir'], fn: cronoObra_ },
   crono_salvar: { obra: true, perm: 'orc_gerir', lock: true, fn: cronoObraSalvar_ },
+  // controle da obra (só quantidades): feito, em aberto e refazer
+  ctl_dados: { obra: true, perm: ['orc_ver', 'orc_gerir', 'exec_planejar'], fn: ctlDados_ },
+  ctl_trechos_salvar: { obra: true, perm: 'orc_gerir', lock: true, fn: ctlTrechosSalvar_ },
+  ctl_trecho_remover: { obra: true, perm: 'orc_gerir', lock: true, fn: ctlTrechoRemover_ },
+  ctl_marcar: { obra: true, perm: ['orc_gerir', 'exec_planejar'], lock: true, fn: ctlMarcar_ },
+  ctl_foto: { obra: true, perm: ['orc_ver', 'orc_gerir', 'exec_planejar'], fn: ctlFoto_ },
   orc_itens_salvar: { obra: true, perm: 'orc_gerir', lock: true, fn: orcItensSalvar_ },
   orc_item_remover: { obra: true, perm: 'orc_gerir', lock: true, fn: orcItemRemover_ },
   orc_material_salvar: { obra: true, perm: 'orc_gerir', lock: true, fn: orcMaterialSalvar_ },

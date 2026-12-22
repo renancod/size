@@ -63,6 +63,8 @@ function orcCalc_(ctx, calc) {
     x.contratos.push({ id: c.id, rotulo: ctrRotulo_(c), empreiteiro: c.empreiteiro_nome, qtd: num_(ci.qtd), unitario: num_(ci.unitario) });
   });
 
+  const fora = ctlForaContrato_(ctx);   // controle da obra: feito antes do app e refazer sem custo não entram no que falta contratar
+
   // mão de obra realizada: medições aprovadas ou pagas dos empreiteiros, pelo preço do contrato, na frente geral do serviço
   const moReal = {}, eiPor = {}, etPor = {}, orcPor = {}, ciPor = {}, stMed = {};
   obraTab_(ctx, 'EtapaItens').all().forEach(i => { eiPor[i.id] = i; });
@@ -121,7 +123,7 @@ function orcCalc_(ctx, calc) {
         unit_venda: uv, v_venda: r2_(q * uv), v_venda_exec: r2_(Math.min(e.executado, q) * uv),
         programado: r2_(e.programado), executado: r2_(e.executado), a_distribuir: r2_(q - e.programado), saldo_exec: r2_(Math.max(0, q - e.executado)),
         pct_exec: q ? r2_(e.executado / q * 100) : 0, pct_prog: q ? r2_(e.programado / q * 100) : 0, v_exec: r2_(Math.min(e.executado, q) * (um + uo)),
-        contratado: r2_(c.qtd), contratado_valor: r2_(c.valor), a_contratar: r2_(q - c.qtd), contratos: c.contratos, frentes_exec: e.frentes,
+        contratado: r2_(c.qtd), contratado_valor: r2_(c.valor), a_contratar: r2_(q - (fora[i.id] || 0) - c.qtd), contratos: c.contratos, frentes_exec: e.frentes,
         dif_mo: c.qtd ? r2_(c.valor - c.qtd * uo) : 0
       };
       if (e.programado > q + 0.0001) alertas.push({ tipo: 'programado', item: i.id, texto: i.servico + ': programado ' + nfmt_(e.programado) + ' de ' + nfmt_(q) + ' ' + i.unidade + ' do orçamento (' + nfmt_(e.programado - q) + ' acima)' });

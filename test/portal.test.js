@@ -238,6 +238,40 @@ test('do orçamento à obra: tipo e foto no orçamento, o cliente vê a foto e o
   assert.equal(adm('prop_detalhe', { id: id2 }).proposta.foto_id, '');
 });
 
+test('tipo de obra: escolhido no orçamento, a obra de gestão nasce paga pelo cliente e com compras no portal', () => {
+  const G = criarGAS();
+  G.setup();
+  const senha = G._logs.join('\n').match(/SENHA PROVISÓRIA: (\S+)/)[1];
+  const call = (acao, d = {}) => { const r = G.chamar({ acao, ...d }); if (!r.ok) throw new Error(r.erro); return r.dados; };
+  const tk = call('login', { login: 'admin', senha }).token, adm = (acao, d = {}) => call(acao, { token: tk, ...d });
+  const cli = adm('cli_salvar', { cliente: { nome: 'Mar Azul', cor: '#2B4C7E', slug: 'marazul' } }).id;
+  const pronto = (nome, tipo) => {
+    const id = adm('prop_salvar', { proposta: { cliente: 'Mar Azul', empreendimento: nome, portal_tipo: tipo }, itens: [{ tipo: 'E', descricao: 'Rede' }, { descricao: 'Tubo', unidade: 'm', qtd: 10, unit_mat: 5 }] }).id;
+    adm('prop_portal', { id, cliente_id: cli, modo: 'aberto' });   // salvar o portal sem mandar o tipo não apaga a escolha
+    adm('prop_status', { id, op: 'aprovar' });
+    adm('prop_contrato', { id, arquivo: { nome: 'c.pdf', mime: 'application/pdf', b64: 'JVBERi0xLjQ=' } });
+    return id;
+  };
+  const paga = id => adm('admin_dados').obras.find(o => o.id === id).quem_paga;
+  const emp = id => adm('cli_admin').clientes[0].empreendimentos.find(e => e.obra === id);
+  const g = pronto('Obra G', 'gestao');
+  assert.equal(adm('prop_detalhe', { id: g }).proposta.portal_tipo, 'gestao');
+  const og = adm('prop_gerar_obra', { id: g, sigla: 'OG', portal: true, compras: true }).obra_id;
+  assert.equal(paga(og), 'Cliente');
+  assert.deepEqual([emp(og).modelo, emp(og).compras], ['gestao', true]);
+  assert.equal(adm('cli_admin').obras.find(o => o.id === og).gestao, true);
+  // execução: a Size paga e o cliente nunca autoriza compras, mesmo que o pedido venha marcado
+  const oe = adm('prop_gerar_obra', { id: pronto('Obra E', 'global'), sigla: 'OE', portal: true, compras: true }).obra_id;
+  assert.equal(paga(oe), 'Size');
+  assert.deepEqual([emp(oe).modelo, emp(oe).compras], ['global', false]);
+  // na hora de gerar dá para mudar, e o orçamento fica com o tipo que valeu
+  const m = pronto('Obra M', 'global'), om = adm('prop_gerar_obra', { id: m, sigla: 'OM', tipo: 'gestao' }).obra_id;
+  assert.equal(paga(om), 'Cliente');
+  assert.equal(adm('prop_detalhe', { id: m }).proposta.portal_tipo, 'gestao');
+  // tipo inventado não é aceito
+  assert.equal(adm('prop_detalhe', { id: pronto('Obra X', '<b>x</b>') }).proposta.portal_tipo, '');
+});
+
 test('excluir acesso do cliente: só o login daquele cliente, e ele não entra mais', () => {
   const t = preparar();
   const outro = t.adm('cli_salvar', { cliente: { nome: 'Outro', cor: '#2B4C7E', slug: 'outro' } }).id;

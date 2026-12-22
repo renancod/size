@@ -83,7 +83,7 @@ async function vProp(id) {
   if (PP.ed.linhas.filter(l => l.tipo === 'I').length > 10) PP.ed.linhas.forEach(l => { if (l.tipo === 'E') l._fechada = true; });
   const cab = `<a href="#/orc/orcamentos" class="linkbtn">${ic('back')} Orçamentos de clientes</a>
     <div class="bp-hero pp-hero"><div class="bp-hero-t"><span class="bp-selo">${ic('file')} Orçamento <code>${esc(p.rotulo)}</code></span><h2>${esc(p.empreendimento || 'Novo orçamento')}</h2>
-      <p>${p.cliente ? esc(p.cliente) + (p.local ? ' · ' + esc(p.local) : '') + ' · ' : ''}${ppSt(p.status)}${d && d.obra ? ` · <a class="pp-obra" href="#" data-obra="${esc(d.obra.id)}">${ic('building')} obra ${esc(d.obra.nome)}</a>` : ''}</p>
+      <p>${p.cliente ? esc(p.cliente) + (p.local ? ' · ' + esc(p.local) : '') + ' · ' : ''}${ppSt(p.status)}${OB_TIPOS[p.portal_tipo] ? ' · ' + OB_TIPOS[p.portal_tipo] : ''}${d && d.obra ? ` · <a class="pp-obra" href="#" data-obra="${esc(d.obra.id)}">${ic('building')} obra ${esc(d.obra.nome)}</a>` : ''}</p>
       ${d ? `<div class="acoes" id="ppAcoes">${ppAcoes(d)}</div>` : ''}</div>
       <div class="bp-hero-custo"><div><small>Preço de venda</small><b class="bp-mono" id="ppTopo">${bpM(d ? d.total.preco : 0)}</b><small id="ppTopo2">${d ? 'custo ' + bpM(d.total.custo) + ' · BDI + gestão ' + ppPct(d.total.margem) : ''}</small></div></div></div>
     ${p.status === 'Perdido' && p.motivo ? `<div class="aviso warn">Perdido: ${esc(p.motivo)}</div>` : ''}
@@ -222,7 +222,7 @@ function ppPortalHtml(d) {
     ${g ? `<div class="g2"><label>Cliente que vê este orçamento<select id="ppCli"><option value="">— ninguém (não aparece no portal) —</option>${(d.clientes || []).map(c => `<option value="${esc(c.id)}" ${String(c.id) === String(p.cliente_id) ? 'selected' : ''}>${esc(c.nome)}${c.empresa ? ' · ' + esc(c.empresa) : ''}</option>`).join('')}</select></label>
       <label>O que ele vê no orçamento<select id="ppModo"><option value="aberto" ${p.portal_modo !== 'fechado' ? 'selected' : ''}>Aberto: preços, custo, BDI, administração e insumos</option><option value="fechado" ${p.portal_modo === 'fechado' ? 'selected' : ''}>Fechado: só o total de cada etapa</option></select></label></div>
       <div class="pp-obra-cfg"><div class="pp-foto" id="ppFoto">${p.foto_id ? '<span class="spin"></span>' : ic('camera')}</div><div class="grid">
-        <label>Quando virar obra, a Size faz<select id="ppTipo"><option value="gestao" ${p.portal_tipo !== 'global' ? 'selected' : ''}>Gerenciamento: o cliente acompanha tudo, inclusive o financeiro</option><option value="global" ${p.portal_tipo === 'global' ? 'selected' : ''}>Execução: o cliente acompanha a obra, sem o financeiro</option></select></label>
+        ${d.editavel || d.obra ? '' : obTipoSel('portal_tipo', p.portal_tipo, ['global', 'gestao'], !p.portal_tipo).replace('<select', '<select id="ppTipo"')}
         <div class="acoes"><label class="btn sec peq" style="cursor:pointer">${ic('camera')} ${p.foto_id ? 'Trocar foto do empreendimento' : 'Foto do empreendimento'}<input type="file" id="ppFotoSel" accept="image/*" hidden></label>${p.foto_id ? '<button type="button" class="btn sec peq" id="ppFotoRem">Retirar foto</button>' : ''}</div>
         <small class="mute">A foto (perspectiva, fachada, terreno) aparece no topo do orçamento para o cliente e vira a foto do cartão da obra.</small></div></div>
       <small class="mute">${!(d.clientes || []).length ? 'Cadastre o cliente em Administração → Portal do cliente. ' : ''}O cliente só vê as revisões <b>enviadas</b> (nunca rascunho). <b>Aberto</b> mostra a planilha completa (custo de material e mão de obra, BDI, administração e os insumos de cada composição); <b>fechado</b> mostra só o total de cada etapa.</small>
@@ -235,7 +235,7 @@ function ppPortalHtml(d) {
 function ppPortalLigar(d) {
   const p = d.proposta, re = () => vProp(p.id);
   const passo = async (fn, b) => { if (b) b.disabled = true; try { await fn(); } catch (e) { toast(e.message, 1); if (b) b.disabled = false; } };
-  if ($('#ppCliSalvar')) $('#ppCliSalvar').onclick = e => passo(async () => { toast((await api('prop_portal', { id: p.id, cliente_id: $('#ppCli').value, modo: $('#ppModo').value, tipo: $('#ppTipo').value })).msg); re(); }, e.target);
+  if ($('#ppCliSalvar')) $('#ppCliSalvar').onclick = e => passo(async () => { toast((await api('prop_portal', { id: p.id, cliente_id: $('#ppCli').value, modo: $('#ppModo').value, tipo: $('#ppTipo') ? $('#ppTipo').value : undefined })).msg); re(); }, e.target);
   // foto do empreendimento: reduzida aqui (até 1280 px) antes de subir
   if ($('#ppFotoSel')) $('#ppFotoSel').onchange = e => passo(async () => {
     const f = e.target.files[0]; if (!f) return;
@@ -312,6 +312,8 @@ function ppEditorHtml(p, novo) {
       <div class="bp-g3"><label class="bp-span2">Cliente<input name="cliente" required value="${esc(p.cliente || '')}" placeholder="ex: Construtora Mar Azul Ltda"></label><label>CNPJ / CPF<input name="cliente_doc" value="${esc(p.cliente_doc || '')}"></label></div>
       <div class="bp-g3"><label>Contato<input name="contato" value="${esc(p.contato || '')}"></label><label>Telefone<input name="telefone" type="tel" value="${esc(p.telefone || '')}"></label><label>E-mail<input name="email" type="email" value="${esc(p.email || '')}"></label></div>
       <div class="bp-g3"><label class="bp-span2">Empreendimento / obra<input name="empreendimento" required value="${esc(p.empreendimento || '')}" placeholder="ex: Loteamento Dunas · infraestrutura"></label><label>Local<input name="local" value="${esc(p.local || '')}" placeholder="cidade/UF"></label></div>
+      <div class="bp-g3">${obTipoSel('portal_tipo', p.portal_tipo, ['global', 'gestao'], !p.portal_tipo).replace('<label>', '<label class="bp-span2">')}</div>
+      <small class="mute">Vale quando o orçamento virar obra: define quem paga e o que o cliente acompanha. Não muda os preços; a taxa da gestão fica em "BDI e gestão".</small>
       <div class="bp-g3"><label>Data-base dos preços<input name="data_base" type="date" value="${esc(p.data_base || hoje())}"></label><label>Validade da proposta (dias)<input name="validade_dias" inputmode="numeric" value="${esc(p.validade_dias ?? 30)}"></label></div></details>
     <div class="card"><div class="bp-h"><h3>${ic('list')} Planilha <small>etapas e itens</small></h3><span class="acoes"><button type="button" class="btn sec peq" id="ppTodas">${ic('layers')} Recolher tudo</button><button type="button" class="btn sec peq" id="ppEt">${ic('plus')} Etapa</button><button type="button" class="btn sec peq" id="ppDir">${ic('plus')} Item de preço direto</button></span></div>
       <div id="ppAddCasa"><div id="ppAdd"><div class="bp-add"><div class="busca">${ic('search')}<input id="ppBusca" data-busca placeholder="Incluir serviço da base de preços: código ou descrição  ( / )"></div><div class="bp-res" id="ppRes" hidden></div></div>
@@ -335,6 +337,8 @@ function ppEditorLigar() {
   f.onchange = e => { if (/^(bdi|gestao)_/.test(e.target.name)) { ppColher(); ppDesenhar(false); } };
   f.onkeydown = e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault(); };
   f.onsubmit = e => { e.preventDefault(); ppSalvar(); };
+  // campo obrigatório vazio dentro de um quadro recolhido: abre o quadro para o aviso aparecer
+  f.addEventListener('invalid', e => { const q = e.target.closest('details'); if (q) q.open = true; }, true);
   // campo obrigatório dentro de um bloco recolhido: abre o bloco para mostrar o que falta
   f.addEventListener('invalid', e => { const d = e.target.closest('details'); if (d) d.open = true; }, true);
   $('#ppEt').onclick = () => { ppColher(); const et = { tipo: 'E', descricao: '' }; E.linhas.push(et); E.alvo = et; E.sujo = true; ppDesenhar(true); ppMostraAlvo(); ppEditarEtapa(E.linhas.length - 1); };
@@ -369,7 +373,7 @@ function ppMostraAlvo() {
 function ppColher() {
   const f = $('#ppF');
   if (!f) return;
-  ['cliente', 'cliente_doc', 'contato', 'telefone', 'email', 'empreendimento', 'local', 'data_base', 'validade_dias', 'bdi_pct', 'bdi_base', 'gestao_pct', 'gestao_base', 'sinapi_regime', 'prazo_txt', 'pagamento_txt', 'texto_cliente', 'obs'].forEach(k => { if (f.elements[k]) PP.ed.p[k] = f.elements[k].value; });
+  ['cliente', 'cliente_doc', 'contato', 'telefone', 'email', 'empreendimento', 'local', 'portal_tipo', 'data_base', 'validade_dias', 'bdi_pct', 'bdi_base', 'gestao_pct', 'gestao_base', 'sinapi_regime', 'prazo_txt', 'pagamento_txt', 'texto_cliente', 'obs'].forEach(k => { if (f.elements[k]) PP.ed.p[k] = f.elements[k].value; });
 }
 function ppIncluir(l, foco) {
   ppColher();
@@ -694,20 +698,31 @@ function ppGerarObra(d) {
     <div class="bp-g3"><label class="bp-span2">Nome da obra<input name="nome" required value="${esc(p.empreendimento)}"></label><label>Sigla (2 a 5 letras)<input name="sigla" required maxlength="5" value="${esc(sig)}" style="text-transform:uppercase"></label></div>
     <label>Endereço<input name="endereco" value="${esc(p.local || '')}"></label>
     <div class="aviso info">${plural(d.etapas.filter(e => e.itens).length, 'frente geral', 'frentes gerais')} · ${plural(d.total.itens, 'serviço', 'serviços')} · preço de venda ${bpM(d.total.preco)}</div>
+    ${obTipoSel('tipo', p.portal_tipo, ['global', 'gestao'], !p.portal_tipo)}
+    <div class="aviso info" id="ppTipoTxt" hidden></div>
     ${cli ? `<div class="pp-gera-portal"><label class="chk"><input type="checkbox" name="portal" checked> <span><b>Liberar o acompanhamento para ${esc(cli.nome)}</b><small>A obra entra no portal do cliente na hora e ele recebe o aviso “Sua obra começou”.</small></span></label>
-      <label>O que a Size faz<select name="tipo"><option value="gestao" ${p.portal_tipo !== 'global' ? 'selected' : ''}>Gerenciamento: acompanha tudo, inclusive o financeiro</option><option value="global" ${p.portal_tipo === 'global' ? 'selected' : ''}>Execução: acompanha a obra, sem o financeiro</option></select></label>
+      <label class="chk" data-so-gestao><input type="checkbox" name="compras" checked> <span><b>O cliente autoriza as compras</b><small>Ele escolhe o fornecedor e aprova cada pedido de material pelo portal, porque é ele quem paga.</small></span></label>
       <small class="mute">${p.foto_id ? 'A foto do empreendimento do orçamento vira a foto do cartão da obra.' : 'Sem foto no orçamento: o cartão usa a foto do último diário liberado (dá para escolher outra no cadastro do cliente).'} Os módulos podem ser ajustados depois em Administração → Portal do cliente.</small></div>` : ''}
     <h3 style="margin:8px 0 0">Localização <small>(busque o endereço ou toque no mapa)</small></h3>${mapaLocalHtml('', '')}`, {
     ok: 'Criar a obra', larga: true,
     onOk: async f => {
-      const r = await api('prop_gerar_obra', { id: p.id, nome: f.nome.value, sigla: f.sigla.value, endereco: f.endereco.value, lat: f.lat.value, lng: f.lng.value, portal: !!(f.portal && f.portal.checked), tipo: f.tipo ? f.tipo.value : '' });
+      const r = await api('prop_gerar_obra', { id: p.id, nome: f.nome.value, sigla: f.sigla.value, endereco: f.endereco.value, lat: f.lat.value, lng: f.lng.value, portal: !!(f.portal && f.portal.checked), tipo: f.tipo.value, compras: !!(f.compras && f.compras.checked) });
       toast(r.msg);
       await recarregarSessao();
       await trocarObra(r.obra_id);
       location.hash = '#/obra';
     }
   });
-  mapaLocal($('#modal .ml'), $('#modal form'));
+  // o texto muda com o tipo: quem paga e o que o cliente acompanha
+  const f = $('#modal form'), pinta = () => {
+    const t = f.tipo.value, x = $('#ppTipoTxt'), so = $('[data-so-gestao]', f);
+    x.hidden = !t;
+    x.innerHTML = t === 'gestao' ? `<b>O cliente paga.</b> Contratações, medições e compras vão para ele autorizar e pagar${cli ? ', e ele acompanha o financeiro pelo portal.' : '. Este orçamento ainda não está ligado a um cliente do portal: ligue depois em Administração → Portal do cliente.'}`
+      : '<b>A Size paga.</b> Contratações, medições e compras ficam no financeiro da Size. O cliente acompanha a obra sem o financeiro.';
+    if (so) so.hidden = t !== 'gestao';
+  };
+  f.tipo.onchange = pinta; pinta();
+  mapaLocal($('#modal .ml'), f);
 }
 
 /* ---------- aditivo ou novo contrato numa obra que já existe: as etapas viram frentes gerais novas ---------- */
@@ -1000,6 +1015,7 @@ async function vPropImportar() {
       ${bpConflitos(R.conflitos)}
       <div class="card"><h3>${ic('user')} Orçamento</h3>
         <div class="bp-g3"><label class="bp-span2">Cliente<input name="cliente" required placeholder="ex: AVA Residences"></label><label>Local<input name="local" placeholder="cidade/UF"></label></div>
+        ${obTipoSel('portal_tipo', '', ['global', 'gestao'], true)}
         <label>Empreendimento / obra<input name="empreendimento" required value="${esc(S.empreendimento || M.nome.replace(/\.\w+$/, ''))}"></label>
         <div class="pp-taxas"><label>BDI (%)<input name="bdi_pct" inputmode="decimal" value="${esc(bpV(S.bdi_pct))}"></label><label>sobre ${sel('bdi_base', S.bdi_base)}</label><label>Gestão (%)<input name="gestao_pct" inputmode="decimal" value="${esc(bpV(S.gestao_pct))}"></label><label>sobre ${sel('gestao_base', S.gestao_base)}</label></div>
         <div class="g2"><label>Data-base dos preços<input type="date" name="data" value="${hoje()}"></label><label class="ck" style="align-self:end"><input type="checkbox" name="atu"> Atualizar na base as composições e os insumos que já existem (mesmo código)</label></div></div>
@@ -1019,7 +1035,7 @@ async function vPropImportar() {
       const f = e.target, b = $('#ppGo'); b.disabled = true; b.textContent = 'Importando…';
       try {
         const r = await api('prop_importar', { abas: M.abas, aplicar: true, atualizar: f.atu.checked, data_preco: f.data.value, fonte: bpFonte(M.nome), substituir: M.substituir || [],
-          proposta: { cliente: f.cliente.value, empreendimento: f.empreendimento.value, local: f.local.value, bdi_pct: bpPn(f.bdi_pct.value), bdi_base: f.bdi_base.value, gestao_pct: bpPn(f.gestao_pct.value), gestao_base: f.gestao_base.value } });
+          proposta: { portal_tipo: f.portal_tipo.value, cliente: f.cliente.value, empreendimento: f.empreendimento.value, local: f.local.value, bdi_pct: bpPn(f.bdi_pct.value), bdi_base: f.bdi_base.value, gestao_pct: bpPn(f.gestao_pct.value), gestao_base: f.gestao_base.value } });
         toast(r.msg);
         await bpCarregar(true);
         location.hash = '#/orc/orcamento/' + enc(r.id);

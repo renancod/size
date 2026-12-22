@@ -356,6 +356,7 @@ const MODULOS = [
     rotas: /^#\/obra/,
     itens: [
       { h: '#/obra', t: 'Painel da obra', i: 'chart', ok: () => can(['orc_ver', 'orc_gerir']) },
+      { h: '#/obra/controle', t: 'Controle da obra', i: 'clip', ok: () => can(['orc_ver', 'orc_gerir', 'exec_planejar']) },
       { h: '#/obra/orcamento', t: 'Orçamento (quantidades)', i: 'list', ok: () => can(['orc_ver', 'orc_gerir']) },
       { h: '#/obra/financeiro', t: 'Valores (financeiro)', i: 'money', ok: () => can(['orc_ver', 'orc_gerir']) },
       { h: '#/obra/cronograma', t: 'Cronograma físico-financeiro', i: 'cal', ok: () => can(['orc_ver', 'orc_gerir']) },
@@ -1842,19 +1843,22 @@ function convite(u, senha) {
   $('#copiaConv').onclick = async () => { try { await navigator.clipboard.writeText(txt); toast('Convite copiado.'); } catch (e) { prompt('Copie o convite:', txt); } };
 }
 
+const OB_TIPOS = { gestao: 'Gestão', global: 'Execução' };
+/* tipo de obra: o mesmo campo no orçamento, no "Gerar obra" e no cadastro da obra (nele o valor é quem paga) */
+const obTipoSel = (nome, v, op, vazio) => `<label>Tipo de obra<select name="${nome}" required>${vazio ? `<option value="">— escolha —</option>` : ''}<option value="${op[0]}" ${v === op[0] ? 'selected' : ''}>Execução: a Size executa e paga</option><option value="${op[1]}" ${v === op[1] ? 'selected' : ''}>Gestão: a Size gerencia e o cliente paga</option></select></label>`;
 async function vObras() {
   titulo('Obras');
   const A = await adm(true);
   view(`<div class="cab"><h2>${plural(A.obras.length, 'obra', 'obras')}</h2><button class="btn" id="nova">${ic('plus')} Nova obra</button></div>
-    <div class="card" style="padding:4px 14px">${A.obras.map(o => `<div class="arq"><span class="nome"><b>${esc(o.nome)}</b> <span class="tipo">${esc(o.sigla)}</span>${sim(o.ativa) ? '' : ' <span class="badge b-canc">desativada</span>'}<br>
-      <small>${esc(o.endereco || 'sem endereço')} · criada ${fd(o.criada_em)}${o.email_financeiro ? ' · financeiro: ' + esc(o.email_financeiro) : ''} · paga: ${o.quem_paga === 'Cliente' ? 'cliente' : 'Size'}</small><br><small><a href="${esc(o.planilha_url)}" target="_blank" rel="noopener">Planilha</a> · <a href="${esc(o.pasta_url)}" target="_blank" rel="noopener">Pasta no Drive</a></small></span>
+    <div class="card" style="padding:4px 14px">${A.obras.map(o => `<div class="arq"><span class="nome"><b>${esc(o.nome)}</b> <span class="tipo">${esc(o.sigla)}</span> <span class="tipo">${o.quem_paga === 'Cliente' ? 'Gestão' : 'Execução'}</span>${sim(o.ativa) ? '' : ' <span class="badge b-canc">desativada</span>'}<br>
+      <small>${esc(o.endereco || 'sem endereço')} · criada ${fd(o.criada_em)}${o.email_financeiro ? ' · financeiro: ' + esc(o.email_financeiro) : ''}</small><br><small><a href="${esc(o.planilha_url)}" target="_blank" rel="noopener">Planilha</a> · <a href="${esc(o.pasta_url)}" target="_blank" rel="noopener">Pasta no Drive</a></small></span>
       <button class="btn sec peq" data-o="${esc(o.id)}">Editar</button></div>`).join('') || '<p class="vazio">Nenhuma obra. Crie a primeira.</p>'}</div>
     <p><small>Planilha central: <a href="${esc(A.central_url)}" target="_blank" rel="noopener">Size · Cadastros</a></small></p>`);
   $('#nova').onclick = () => { modal('Nova obra', `<label>Nome da obra<input name="nome" required placeholder="ex: Residencial Prime Beach"></label>
     <label>Sigla (2 a 5 letras)<input name="sigla" required maxlength="5" style="text-transform:uppercase" placeholder="ex: PB"></label><small>Os pedidos da obra ficam numerados com a sigla: PB-0001, PB-0002…</small>
     <label>Endereço (vai nos e-mails aos fornecedores)<input name="endereco"></label>
     <label>E-mail do financeiro desta obra <small>(opcional — recebe os avisos de pagamento)</small><input name="email_financeiro" placeholder="financeiro@…"></label>
-    <label>Quem paga a obra <small>(Cliente: contratações e medições vão para o portal/financeiro do cliente)</small><select name="quem_paga"><option value="Size">Size (financeiro da Size)</option><option value="Cliente">Cliente (financeiro do cliente)</option></select></label>
+    ${obTipoSel('quem_paga', '', ['Size', 'Cliente'], true)}<small>Na gestão, contratações e medições vão para o portal e o financeiro do cliente.</small>
     <h3 style="margin:8px 0 0">Localização <small>(busque o endereço ou toque no mapa)</small></h3>${mapaLocalHtml('', '')}
     <label>Contrato assinado com o cliente <small>(PDF · pode anexar depois em Orçamento da obra → Contratos; sem ele o diário de obra não abre)</small><input type="file" name="contrato" accept="application/pdf,image/*"></label>
     <label>Frentes gerais da obra <small>(uma por linha · ex: Rede de Esgoto, Rede de Água, Pavimentação)</small><textarea name="frentes" rows="5" placeholder="Rede de Esgoto&#10;Rede de Água&#10;Drenagem pluvial&#10;Pavimentação">${esc((A.frentes_padrao || []).join('\n'))}</textarea></label>
@@ -1874,7 +1878,7 @@ async function vObras() {
       const o = A.obras.find(x => x.id === b.dataset.o);
       modal('Editar obra', `<label>Nome<input name="nome" required value="${esc(o.nome)}"></label><label>Endereço<input name="endereco" value="${esc(o.endereco || '')}"></label>
         <label>E-mail do financeiro desta obra <small>(se vazio, usa o geral das Configurações)</small><input name="email_financeiro" value="${esc(o.email_financeiro || '')}" placeholder="financeiro@…"></label>
-        <label>Quem paga a obra <small>(Cliente: contratações e medições vão para o portal/financeiro do cliente)</small><select name="quem_paga"><option value="Size"${o.quem_paga !== 'Cliente' ? ' selected' : ''}>Size (financeiro da Size)</option><option value="Cliente"${o.quem_paga === 'Cliente' ? ' selected' : ''}>Cliente (financeiro do cliente)</option></select></label>
+        ${obTipoSel('quem_paga', o.quem_paga === 'Cliente' ? 'Cliente' : 'Size', ['Size', 'Cliente'])}<small>Na gestão, contratações e medições vão para o portal e o financeiro do cliente. O que o cliente vê fica em Portal do cliente.</small>
         <small>Quem tem o perfil Financeiro nesta obra (em Usuários e acessos) também recebe os avisos no e-mail do cadastro dele e as notificações no app.</small>
         <h3 style="margin:8px 0 0">Localização <small>(mapa do Início e clima do diário de obra)</small></h3>
         ${mapaLocalHtml(o.lat, o.lng)}

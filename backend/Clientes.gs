@@ -369,7 +369,7 @@ function cliAdmin_(q, ctx) {
       url: c.slug && c.publicado_em ? cliUrl_(c.slug) : '', logo_url: c.slug && c.publicado_em && sim_(c.logo) ? cliUrl_(c.slug) + 'logo.png' + cliVer_(c) : '',
       usuarios: U.filter(u => String(u.cliente_id) === String(c.id)).map(u => ({ id: String(u.id), nome: u.nome, login: u.login, email: u.email || '', ativo: sim_(u.ativo), ultimo_acesso: fmtVal_(u.ultimo_acesso), portal: cliAcesso_(u), enviado_em: fmtVal_(u.acesso_enviado_em) }))
     }); }),
-    obras: obras.map(o => ({ id: String(o.id), nome: o.nome, ativa: sim_(o.ativa) })),
+    obras: obras.map(o => ({ id: String(o.id), nome: o.nome, ativa: sim_(o.ativa), gestao: obraPagaCliente_(o) })),
     modulos: CLI_MODULOS_, modelos: CLI_MODELOS_, tipos: CLI_TIPOS_, github: !!PropertiesService.getScriptProperties().getProperty('GITHUB_TOKEN'), app_url: cliUrl_('')
   };
 }
@@ -833,13 +833,13 @@ function propFotoB64_(id) { return { mime: 'image/jpeg', b64: id ? Utilities.bas
 function propFotoVer_(q, ctx) { return propFotoB64_(propAchar_(q.id).foto_id); }
 function cliOrcFoto_(q, ctx) { return propFotoB64_(cliPropAchar_(ctx, q.id).foto_id); }
 /* Gerar obra: o empreendimento novo entra no portal do cliente do orçamento, com o tipo e a foto do orçamento */
-function propObraPortal_(p, o, tipo) {
+function propObraPortal_(p, o, tipo, compras) {
   const T = central_('Clientes'), c = T.all().find(x => String(x.id) === String(p.cliente_id));
   if (!c) return '';
   const E = cliEmps_(c);
   if (E.some(e => e.obra === String(o.id))) return c.nome;
   const modelo = CLI_MODELOS_[tipo] ? tipo : CLI_MODELOS_[p.portal_tipo] ? p.portal_tipo : 'gestao';
-  E.push({ obra: String(o.id), modelo: modelo, modulos: CLI_MODELOS_[modelo].slice(), foto: p.foto_id || '', desde: Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd'), orcamento: propRotulo_(p) });
+  E.push({ obra: String(o.id), modelo: modelo, modulos: CLI_MODELOS_[modelo].slice(), compras: !!compras, foto: p.foto_id || '', desde: Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd'), orcamento: propRotulo_(p) });
   c.emps_json = JSON.stringify(E);
   if (!c.obra_id) { c.obra_id = String(o.id); c.modelo = modelo; c.modulos = CLI_MODELOS_[modelo].join(','); }
   c.atualizado_em = new Date();

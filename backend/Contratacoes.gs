@@ -174,7 +174,10 @@ function ctcDoOrcamento_(q, ctx) {
   exigirObraOuEmp_(ctx, ['contrato_gerir', 'contrato_ver']);
   const fr = {};
   obraTab_(ctx, 'Frentes').all().forEach(f => { fr[String(f.codigo)] = f.nome; });
-  return { itens: obraTab_(ctx, 'OrcItens').all().filter(orcAtivo_).map(i => ({ id: String(i.id), frente: fr[String(i.frente)] || String(i.frente || ''), grupo: String(i.grupo || ''), servico: i.servico, unidade: i.unidade, qtd: num_(i.qtd), servico_cod: String(i.servico_cod || ''), codigo: String(i.codigo || '') })) };
+  // serviço no controle da obra (obra que entrou em andamento): oferece só o que ainda falta contratar, não o total
+  const fora = ctlForaContrato_(ctx), falta = {};
+  if (Object.keys(fora).length) orcCalc_(ctx).frentes.forEach(f => f.itens.forEach(i => { if (fora[i.id] != null && i.a_contratar > 0) falta[i.id] = i.a_contratar; }));
+  return { itens: obraTab_(ctx, 'OrcItens').all().filter(orcAtivo_).map(i => ({ id: String(i.id), frente: fr[String(i.frente)] || String(i.frente || ''), grupo: String(i.grupo || ''), servico: i.servico, unidade: i.unidade, qtd: falta[i.id] || num_(i.qtd), servico_cod: String(i.servico_cod || ''), codigo: String(i.codigo || '') })) };
 }
 
 function ctcConvidar_(q, ctx) {

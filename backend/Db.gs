@@ -113,6 +113,8 @@ const SCHEMA_OBRA = {
   MedicaoItens: ['medicao', 'item_id', 'etapa', 'etapa_nome', 'servico', 'unidade', 'qtd', 'concluido_em', 'complemento', 'contrato', 'fvs', 'rdos_json', 'dias_json'],
   // Orçamento da obra: o que cada frente geral (aba Frentes) precisa executar, com preço de referência de material e de mão de obra
   OrcItens: ['id', 'frente', 'ordem', 'codigo', 'servico_cod', 'servico', 'grupo', 'unidade', 'qtd', 'unit_material', 'unit_mo', 'obs', 'ativo', 'criado_em', 'criado_por', 'atualizado_em', 'unit_venda'],
+  // Controle.gs: trechos de cada serviço (só quantidades): feito antes do app, feito depois e o que tem que refazer
+  Controle: ['id', 'orc_item', 'ordem', 'nome', 'inteiro', 'qtd', 'obs', 'feito_ini', 'feito_app', 'refazer', 'motivo', 'custo', 'foto_id', 'refazer_em', 'refazer_por', 'historico_json', 'ativo', 'criado_em', 'criado_por', 'atualizado_em', 'atualizado_por'],
   // materiais do orçamento: por serviço (coef = quanto gasta por unidade do serviço) ou direto na frente (qtd total)
   OrcMateriais: ['id', 'frente', 'orc_item', 'material_cod', 'descricao', 'unidade', 'coef', 'qtd', 'obs', 'ativo'],
   // Contratacoes.gs: concorrência de empreiteiros (o que executar, com quantidades; cada empreiteiro põe o preço pelo link)
